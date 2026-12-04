@@ -3,11 +3,13 @@
 # dotsave — 把核心配置提交到 ~/.dotfiles 并推送
 # -----------------------------------------------------------------------------
 # 用法:
-#   dotsave              # 暂存白名单配置 -> 安全检查 -> commit -> push
+#   dotsave              # 备份「本机已安装的 app」→ 安全检查 → commit → push
+#   dotsave --apps a,b   # 只备份指定 app（名字见 dotapps）
 #   dotsave -m "msg"     # 自定义提交信息
-#   dotsave --no-push    # 只本地提交，不推送
+#   dotsave --no-push     # 只本地提交，不推送
 #   dotsave -n           # dry-run：只显示会暂存哪些文件，不写入
-#   dotsave --list       # 打印白名单根路径
+#   dotsave --list       # 打印本机生效的路径
+#   dotsave --list-apps  # 打印本机生效的 app 名（可直接给 --apps 用）
 # =============================================================================
 set -euo pipefail
 
@@ -17,77 +19,13 @@ MAX_BYTES=$((50 * 1024 * 1024))   # 暂存内容超过 50MB 直接中止
 DO_PUSH=1
 DRY_RUN=0
 MSG=""
+APPS=""
+ACTION="save"
 
 # ---------------------------------------------------------------------------
-# 白名单：只备份这些路径（目录会递归，但自动剪掉 .git / .claude / node_modules）
-# 注意 .local/bin 里的 ketch(20MB ELF) / editppt(pipx软链) / comment-checker 不备份
+# 白名单来源：~/.config/dotfiles/apps.conf（按 app 组织，dsave --apps 可挑选）
+# 这里只声明剪枝/跳过规则，路径在参数解析后用 dotfiles-lib.sh 展开
 # ---------------------------------------------------------------------------
-PATHS=(
-  # ---- shell / 基础 rc（主力 fish，zsh/bash 配置不备份）----
-  .tmux.conf
-  .vimrc
-  .gitconfig
-
-  # ---- XDG 基础 ----
-  .config/user-dirs.dirs
-  .config/mimeapps.list
-  .config/starship.toml
-
-  # ---- Hyprland 及桌面配套 ----
-  .config/hypr
-  .config/quickshell
-  .config/waybar
-  .config/mako
-  .config/swaylock
-  .config/dunst
-  .config/wlogout
-  .config/wofi
-  .config/rofi
-  .config/fuzzel/fuzzel.ini
-  .config/hyde/hyde.conf
-
-  # ---- 终端 / 工具 ----
-  .config/kitty/kitty.conf
-  .config/kitty/theme.conf
-  .config/fish/config.fish
-  .config/fish/conf.d
-  .config/fish/functions
-  .config/btop
-  .config/cava
-  .config/fastfetch/config.jsonc
-
-  # ---- 编辑器 ----
-  .config/nvim/init.lua
-  .config/nvim/lua
-  .config/nvim/lazy-lock.json
-  .config/nvim/.vim/coc-settings.json
-
-  # ---- 自写脚本 ----
-  .scripts
-  .local/bin/pushclipboard
-  .local/bin/dotsave
-  .local/bin/dotrestore
-  .local/bin/pi-tmux
-
-  # ---- pi 配置（不含 auth.json / models.json / sessions/ / git/）----
-  .pi/agent/AGENTS.md
-  .pi/agent/settings.json
-  .pi/agent/keybindings.conf
-  .pi/agent/keybindings.json
-  .pi/agent/models.example.json
-  .pi/agent/agents
-  .pi/agent/extensions
-  .pi/agent/skills
-  .pi/agent/prompts
-
-  # ---- 文档（.github/README.md 会被 GitHub 渲染成仓库首页）----
-  .github
-
-  # ---- 其他 ----
-  .config/ketch
-  .config/pkglist.txt
-  .config/pkglist-aur.txt
-)
 
 # 目录递归时剪掉的目录 / 跳过的文件名模式
 PRUNE=(.git .claude node_modules __pycache__ .venv venv)
@@ -129,10 +67,13 @@ while (($#)); do
   case "$1" in
     -m) MSG="${2:-}"; shift 2 ;;
     -m*) MSG="${1#-m}"; shift ;;
+    --apps) APPS="${2:-}"; shift 2 ;;
+    --apps=*) APPS="${1#--apps=}"; shift ;;
     --no-push) DO_PUSH=0; shift ;;
     -n|--dry-run) DRY_RUN=1; shift ;;
-    --list) printf '%s\n' "${PATHS[@]}"; exit 0 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --list) ACTION="list"; shift ;;
+    --list-apps) ACTION="list-apps"; shift ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) die "未知参数: $1" ;;
   esac
 done
@@ -140,6 +81,29 @@ done
 cd "$HOME"
 [[ -d "$HOME/.dotfiles" ]] || die "找不到 ~/.dotfiles，请先运行: git init --bare ~/.dotfiles"
 "${GIT[@]}" rev-parse --git-dir >/dev/null || die "~/.dotfiles 不是有效仓库"
+
+# ---------------------------------------------------------------------------
+# 0) 读 app 清单（~/.config/dotfiles/apps.conf），展开本次要备份的路径
+# ---------------------------------------------------------------------------
+SELF="$0"
+[[ -L "$SELF" ]] && SELF="$(readlink -f "$SELF" 2>/dev/null || readlink "$SELF")"
+LIB="$(cd -- "$(dirname -- "$SELF")" && pwd)/dotfiles-lib.sh"
+[[ -r "$LIB" ]] || die "找不到 $LIB（应该和 dotsave 同目录）"
+# shellcheck source=/dev/null
+source "$LIB"
+
+dot_apps_load
+dot_apps_resolve "$APPS"
+dot_scope_build
+PATHS=("${DOT_SCOPE[@]}")
+
+case "$ACTION" in
+  list-apps) printf '%s\n' "${DOT_SEL_NAMES[@]}"; exit 0 ;;
+  list)      printf '%s\n' "${PATHS[@]}"; exit 0 ;;
+esac
+
+info "app: ${DOT_SEL_NAMES[*]}"
+ok  "展开 ${#PATHS[@]} 个根路径"
 
 # ---------------------------------------------------------------------------
 # 1) 展开白名单为文件列表（剪掉 .git 等目录，跳过二进制/缓存）
@@ -212,16 +176,20 @@ ok "索引已更新"
 
 # ---------------------------------------------------------------------------
 # 2) 同步删除：已跟踪但本地已消失的文件
+#    只在本机「启用的 app」范围内同步！否则在 Mac 上会把 Linux 桌面配置当成
+#    “已被删除”而 git rm --cached，一回 push 就把另一台机的配置从仓库里抹了。
 # ---------------------------------------------------------------------------
-deleted=()
+deleted=(); skipped=0
 while IFS= read -r -d '' f; do
   [[ "$f" == */.git/* || "$f" == .git/* ]] && continue
+  if ! dot_in_scope "$f"; then skipped=$((skipped + 1)); continue; fi
   [[ -e "$HOME/$f" || -L "$HOME/$f" ]] || deleted+=("$f")
 done < <("${GIT[@]}" ls-files -z)
 if ((${#deleted[@]})); then
-  printf '%s\0' "${deleted[@]}" | xargs -0 -r "${GIT[@]}" rm --cached -q --
+  printf '%s\0' "${deleted[@]}" | xargs -0 "${GIT[@]}" rm --cached -q --
   warn "已从索引移除 ${#deleted[@]} 个本地已删除的文件: ${deleted[*]}"
 fi
+((skipped)) && ok "跳过 $skipped 个不属于本机 app 的跟踪文件（不动它们）"
 
 # ---------------------------------------------------------------------------
 # 3) 安全检查 A：暂存路径里不能有敏感文件
@@ -255,12 +223,14 @@ ok "密钥扫描通过"
 # ---------------------------------------------------------------------------
 # 5) 安全检查 C：暂存体积
 # ---------------------------------------------------------------------------
-# 只统计新增/修改的内容，排除删除（已删除的文件 stat 会失败，
-# 而 set -e + pipefail 会让整个脚本静默中断）
-bytes="$("${GIT[@]}" diff --cached --name-only -z --diff-filter=ACMR \
-        | xargs -0 -r stat -c %s 2>/dev/null \
-        | awk '{s+=$1} END {print s+0}' || true)"
-: "${bytes:=0}"
+# 只统计新增/修改的内容，排除删除；用 dot_stat_size 兼顾 GNU/BSD stat
+bytes=0
+while IFS= read -r -d '' f; do
+  [[ -f "$HOME/$f" ]] || continue
+  sz="$(dot_stat_size "$HOME/$f" 2>/dev/null || echo 0)"
+  [[ "$sz" =~ ^[0-9]+$ ]] || sz=0
+  bytes=$((bytes + sz))
+done < <("${GIT[@]}" diff --cached --name-only -z --diff-filter=ACMR)
 human="$(numfmt --to=iec "$bytes" 2>/dev/null || echo "$bytes B")"
 if (( bytes > MAX_BYTES )); then
   unstage_all

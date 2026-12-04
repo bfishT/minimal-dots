@@ -26,7 +26,8 @@
 | **编辑器** | `.config/nvim/`（`init.lua` + `lua/` + `lazy-lock.json`）· `.vimrc` · `coc-settings.json` | 21 |
 | **tmux** | `.tmux.conf`（`C-a` 前缀、vi 复制模式、catppuccin） | 1 |
 | **脚本** | `.scripts/`（截图 / 锁屏 / 焦点 / 功耗）· `.local/bin/` | 8 |
-| **pi** | `.pi/agent/`（agents / extensions / skills / settings） | 60 |
+| **pi** | `.pi/agent/`（agents / extensions / skills / prompts / settings） | 60 |
+| **app 清单** | `.config/dotfiles/apps.conf`（按软件选备份/还原） + `dotapps` | 4 |
 | **包清单** | `.config/pkglist.txt`（375 个官方包）· `pkglist-aur.txt`（160 个 AUR 包） | 2 |
 
 > 显示器名 `eDP-1` / `HDMI-A-1`、光标 `Bibata-Modern-Classic`、键盘 `caps:swapescape`
@@ -94,14 +95,40 @@ git --git-dir="$HOME/.dotfiles" --work-tree="$HOME" remote set-url origin \
 
 ---
 
+## 按 app 选择（macOS / 只想要一部分）
+
+清单在 `~/.config/dotfiles/apps.conf`：一行一个 app，`名字 平台 路径...`，平台是 `all | linux | macos`。
+三个脚本都从这一份清单工作：
+
+```bash
+dotapps                        # 列表：平台 / 本机是否已装 / 与仓库差异
+dotapps --os macos             # 以 macOS 视角看（哪些 app 会生效）
+dotapps --on                   # 只输出本机会生效的 app 名（可直接喂 --apps）
+
+dotrestore --apps kitty,nvim,pi    # 只还原这几个 app
+dotrestore --list-apps             # 本平台可用的全部 app 名
+dsave --apps pi,kitty              # 只备份这几个 app
+dsave --list-apps                  # 本机默认会备份的 app
+```
+
+两条硬规则（避免跨机器互删）：
+
+| 场景 | 行为 |
+|---|---|
+| `dsave` 不带 `--apps` | 只处理**本机已存在**的 app（`.config/hypr` 不在 macOS 上 → 完全不碰） |
+| 同步删除 | 只在本机启用的 app 范围内 `git rm --cached`，范围外一律跳过并报告条数 |
+| `dotrestore` 不带 `--apps` | 本平台**全部** app（`linux` 条目在 macOS 上自动排除） |
+
+新增一个软件的配置：往 `apps.conf` 里加一行 → `dsave -m "chore: 加 X"`。
+
 ## 日常使用
 
 ```bash
-dsave                  # 核心命令：扫白名单 → 三道安全检查 → commit → push
+dsave                  # 核心命令：扫 app → 三道安全检查 → commit → push
 dsave -n               # 先看会备份什么（dry-run）
 dsave -m "改了窗口间隙"  # 自定义提交信息
 dsave --no-push        # 只本地提交
-dsave --list           # 打印白名单根路径
+dsave --list           # 打印本机生效的路径
 
 dot status             # 白名单内哪些文件改动了（不显示未跟踪文件）
 dot log --oneline      # 备份历史
@@ -180,9 +207,10 @@ $HOME/
 │   ├── waybar/ rofi/ dunst/ wofi/ fuzzel/ wlogout/ mako/ swaylock/ hyde/
 │   ├── nvim/                  init.lua + lua/ + lazy-lock.json
 │   ├── kitty/ btop/ cava/ fastfetch/ fish/ ketch/
+│   ├── dotfiles/apps.conf     app 清单（哪个软件对应哪些路径）
 │   └── pkglist.txt pkglist-aur.txt
 ├── .scripts/                  截图 / 锁屏 / 焦点 / 功耗
-├── .local/bin/                dotsave · dotrestore · pushclipboard · pi-tmux
+├── .local/bin/                dotsave · dotrestore · dotapps · dotfiles-lib.sh · pi-tmux
 └── .pi/agent/                 AGENTS.md · agents/ · extensions/ · skills/
 ```
 

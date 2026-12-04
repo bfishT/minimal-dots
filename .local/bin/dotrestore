@@ -4,11 +4,15 @@
 # -----------------------------------------------------------------------------
 # 用法:
 #   dotrestore <git-url>     # 首次：克隆 bare 仓库并还原到 $HOME
-#   dotrestore               # 已有 ~/.dotfiles，只做还原
+#   dotrestore               # 已有 ~/.dotfiles，还原「本平台全部 app」
+#   dotrestore --apps kitty,nvim,pi   # 只还原指定 app（推荐，见 dotapps --on）
+#   dotrestore --list-apps   # 打印可用 app 名
 #   dotrestore -n            # 预演：只列出会写入/覆盖哪些文件
 #   dotrestore -y            # 跳过确认，直接还原
 #
 # 特性:
+#   * app 清单在 ~/.config/dotfiles/apps.conf（随仓库备份）
+#   * 只 checkout 选中的路径，Linux 桌面配置不会落到 macOS 上
 #   * 覆盖前先把 $HOME 里将被覆盖的现有文件备份到
 #     ~/.dotfiles-restore-backup-<时间戳>/（出问题可回滚）
 # =============================================================================
@@ -20,6 +24,7 @@ GIT=(git --git-dir="$GITDIR" --work-tree="$HOME")
 DRY=0
 ASSUME_YES=0
 URL=""
+APPS=""
 
 C_R=$'\e[31m'; C_G=$'\e[32m'; C_Y=$'\e[33m'; C_B=$'\e[36m'; C_0=$'\e[0m'
 info() { printf '%s==>%s %s\n' "$C_B" "$C_0" "$*"; }
@@ -31,7 +36,10 @@ while (($#)); do
   case "$1" in
     -n|--dry-run) DRY=1; shift ;;
     -y|--yes) ASSUME_YES=1; shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    --apps) APPS="${2:-}"; shift 2 ;;
+    --apps=*) APPS="${1#--apps=}"; shift ;;
+    --list-apps) LIST_APPS=1; shift ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     -*) die "未知参数: $1" ;;
     *) URL="$1"; shift ;;
   esac
@@ -65,10 +73,64 @@ mapfile -t TRACKED < <("${GIT[@]}" ls-tree -r --name-only HEAD)
 info "仓库跟踪 ${#TRACKED[@]} 个文件"
 
 # ---------------------------------------------------------------------------
+# 1.5) 确定要还原哪些 app（--apps a,b | 默认：本平台全部）
+#      清单在仓库里（.config/dotfiles/apps.conf），第一次 clone 时还没展开，
+#      所以先把它从 HEAD 里读出来（不写盘）。
+# ---------------------------------------------------------------------------
+SELF="$0"
+[[ -L "$SELF" ]] && SELF="$(readlink -f "$SELF" 2>/dev/null || readlink "$SELF")"
+LIB="$(cd -- "$(dirname -- "$SELF")" && pwd)/dotfiles-lib.sh"
+TMPLIB=""
+# 首次 clone（或旧仓库）时，库/清单可能还没落盘：从 HEAD 临时取出，不写 $HOME
+if [[ ! -r "$LIB" ]]; then
+  TMPLIB="$(mktemp -d)"
+  "${GIT[@]}" show HEAD:.local/bin/dotfiles-lib.sh >"$TMPLIB/dotfiles-lib.sh" 2>/dev/null \
+    || die "仓库里没有 .local/bin/dotfiles-lib.sh（仓库太旧？）"
+  LIB="$TMPLIB/dotfiles-lib.sh"
+fi
+if [[ ! -r "$HOME/.config/dotfiles/apps.conf" ]]; then
+  TMPLIB="${TMPLIB:-$(mktemp -d)}"
+  "${GIT[@]}" show HEAD:.config/dotfiles/apps.conf >"$TMPLIB/apps.conf" 2>/dev/null \
+    || die "仓库里没有 .config/dotfiles/apps.conf（仓库太旧？）"
+  export DOT_APPS_CONF="$TMPLIB/apps.conf"
+fi
+# shellcheck source=/dev/null
+source "$LIB"
+
+dot_apps_load
+
+if [[ "${LIST_APPS:-0}" == 1 ]]; then
+  dot_apps_resolve all          # 列「本平台可用的全部 app」，而不是本机已装的
+dot_sel=("${DOT_SEL_NAMES[@]}")
+  printf '%s\n' "${dot_sel[@]}"
+  exit 0
+fi
+
+# 还原的默认是「本平台全部 app」（新机器上什么都还没落盘，不能按"已存在"过滤）
+dot_apps_resolve "${APPS:-all}"
+dot_scope_build
+
+info "app: ${DOT_SEL_NAMES[*]}"
+
+# 只用仓库里真实存在的路径做 pathspec（清单里的新 app 可能还没提交过）
+SPECS=()
+for p in "${DOT_SCOPE[@]}"; do
+  for t in "${TRACKED[@]}"; do
+    [[ "$t" == "$p" || "$t" == "$p"/* ]] && { SPECS+=("$p"); break; }
+  done
+done
+((${#SPECS[@]})) || die "选中的 app（${DOT_SEL_NAMES[*]}）在仓库里没有任何文件"
+SCOPE_TRACKED=()
+for t in "${TRACKED[@]}"; do
+  dot_in_scope "$t" && SCOPE_TRACKED+=("$t")
+done
+info "本次会写入 ${#SCOPE_TRACKED[@]} 个文件（共 ${#TRACKED[@]} 个跟踪文件）"
+
+# ---------------------------------------------------------------------------
 # 2) 列出会被覆盖的现有文件
 # ---------------------------------------------------------------------------
 overwrite=()
-for f in "${TRACKED[@]}"; do
+for f in "${SCOPE_TRACKED[@]}"; do
   [[ -e "$HOME/$f" ]] && overwrite+=("$f")
 done
 info "其中 ${#overwrite[@]} 个文件在本机已存在，会被覆盖"
@@ -92,16 +154,16 @@ if ((${#overwrite[@]})); then
   mkdir -p "$BK"
   for f in "${overwrite[@]}"; do
     mkdir -p "$BK/$(dirname "$f")"
-    cp -a --parents "$f" "$BK" 2>/dev/null || cp -a "$f" "$BK/$f"
+    cp -a "$HOME/$f" "$BK/$f"
   done
   ok "已备份 ${#overwrite[@]} 个旧文件 -> $BK"
 fi
 
-# ---------------------------------------------------------------------------
-# 4) 还原
-# ---------------------------------------------------------------------------
-"${GIT[@]}" checkout -f
-ok "配置已还原到 \$HOME"
+# 只还原选中的 app：read-tree 填索引（不动工作区），再只对选中的路径 checkout。
+# 注意：不要直接 `checkout -f -- .`，子集必须给 pathspec。
+"${GIT[@]}" read-tree HEAD
+"${GIT[@]}" checkout -f -- "${SPECS[@]}"
+ok "已还原 ${#SCOPE_TRACKED[@]} 个文件到 \$HOME"
 
 # ---------------------------------------------------------------------------
 # 5) 后续手工步骤

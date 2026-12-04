@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# =============================================================================
+# dotapps —— 看 app 清单、以及每个 app 在本机/仓库的状态
+# -----------------------------------------------------------------------------
+# 用法:
+#   dotapps              # 列表：平台 / 本机是否已装 / 与仓库有无差异
+#   dotapps --os macos   # 按 macOS 视角看（哪些 app 会生效）
+#   dotapps --on         # 只列本机会生效的 app 名（可直接喂给 --apps）
+#
+# 数据源: ~/.config/dotfiles/apps.conf
+# =============================================================================
+set -uo pipefail
+
+HOME="${HOME:?}"
+HERE="$(cd -- "$(dirname -- "$0")" && pwd)"
+# shellcheck source=/dev/null
+source "$HERE/dotfiles-lib.sh"
+
+GIT=(git --git-dir="$HOME/.dotfiles" --work-tree="$HOME")
+
+ONLY_ON=0
+while (($#)); do
+  case "$1" in
+    --os)    DOT_OS="${2:?}"; shift 2 ;;
+    --on)    ONLY_ON=1; shift ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    *) dot_die "未知参数: $1" ;;
+  esac
+done
+
+dot_apps_load
+
+os_now="$(dot_os)"
+[[ -d "$HOME/.dotfiles" ]] || dot_die "找不到 ~/.dotfiles（先 dotrestore <url>）"
+
+# 本机状态：所有路径都在 / 部分在 / 都不在
+app_state() {
+  local total=0 have=0 p
+  for p in ${DOT_APP_PATHS[$1]}; do
+    total=$((total + 1))
+    [[ -e "$HOME/$p" || -L "$HOME/$p" ]] && have=$((have + 1))
+  done
+  if ((have == 0)); then echo "未安装"
+  elif ((have == total)); then echo "已安装"
+  else echo "部分($have/$total)"
+  fi
+}
+
+# 与仓库的差异文件数
+app_diff() {
+  local n
+  n="$("${GIT[@]}" diff --name-only HEAD -- ${DOT_APP_PATHS[$1]} 2>/dev/null | wc -l | tr -d ' ')"
+  echo "$n"
+}
+
+if ((ONLY_ON)); then
+  dot_apps_resolve ""
+  printf '%s\n' "${DOT_SEL_NAMES[@]}"
+  exit 0
+fi
+
+printf '%-12s %-7s %-10s %s\n' APP PLATFORM LOCAL vs-REPO
+printf '%-12s %-7s %-10s %s\n' ----------- ------- ---------- -------
+for a in "${DOT_APP_NAMES[@]}"; do
+  os="${DOT_APP_OS[$a]}"
+  if [[ "$os" != all && "$os" != "$os_now" ]]; then
+    printf '%-12s %-7s %-10s %s\n' "$a" "$os" "$(app_state "$a")" "skip(cross-platform)"
+    continue
+  fi
+  d="$(app_diff "$a")"
+  [[ "$d" == 0 ]] && d="up-to-date" || d="$d changed"
+  printf '%-12s %-7s %-10s %s\n' "$a" "$os" "$(app_state "$a")" "$d"
+done
+
+cat <<EOF
+
+platform: $os_now      manifest: ${DOT_APPS_CONF/#$HOME/~}
+backup:   dsave [--apps a,b]        restore: dotrestore --apps a,b
+this box: dsave                   # 默认只包含本机已存在的 app
+dry-run:  dsave -n / dotrestore -n
+EOF

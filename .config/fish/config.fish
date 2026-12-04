@@ -1,8 +1,9 @@
 export https_proxy=http://127.0.0.1:7890 http_proxy=http://127.0.0.1:7890 all_proxy=http://127.0.0.1:7890
 
-export AM_HOME=/home/zxf/workspace/Project/Learn/ics-pa/abstract-machine
+# 项目相关路径（ics-pa 课程）；macOS 上没有这个目录，按需改或删
+export AM_HOME=$HOME/workspace/Project/Learn/ics-pa/abstract-machine
 
-export NEMU_HOME=/home/zxf/workspace/Project/Learn/ics-pa/nemu
+export NEMU_HOME=$HOME/workspace/Project/Learn/ics-pa/nemu
 export CRYPTOGRAPHY_OPENSSL_NO_LEGACY=1
 set -g fish_greeting
 
@@ -48,13 +49,13 @@ end
 fish_add_path $HOME/.local/bin
 
 # opencode
-fish_add_path /home/zxf/.opencode/bin
+fish_add_path $HOME/.opencode/bin
 
 # cargo / rust
 fish_add_path $HOME/.cargo/bin
 
 # Composio CLI
-set --export COMPOSIO_INSTALL_DIR "/home/zxf/.composio"
+set --export COMPOSIO_INSTALL_DIR "$HOME/.composio"
 set --export PATH $COMPOSIO_INSTALL_DIR $PATH
 
 # CUDA

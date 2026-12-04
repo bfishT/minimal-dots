@@ -23,10 +23,7 @@ MSG=""
 # 注意 .local/bin 里的 ketch(20MB ELF) / editppt(pipx软链) / comment-checker 不备份
 # ---------------------------------------------------------------------------
 PATHS=(
-  # ---- shell / 基础 rc ----
-  .zshrc
-  .bashrc
-  .p10k.zsh
+  # ---- shell / 基础 rc（主力 fish，zsh/bash 配置不备份）----
   .tmux.conf
   .vimrc
   .gitconfig
@@ -54,6 +51,7 @@ PATHS=(
   .config/kitty/theme.conf
   .config/fish/config.fish
   .config/fish/conf.d
+  .config/fish/functions
   .config/btop
   .config/cava
   .config/fastfetch/config.jsonc
@@ -69,6 +67,7 @@ PATHS=(
   .local/bin/pushclipboard
   .local/bin/dotsave
   .local/bin/dotrestore
+  .local/bin/pi-tmux
 
   # ---- pi 配置（不含 auth.json / models.json / sessions/ / git/）----
   .pi/agent/AGENTS.md
@@ -93,7 +92,7 @@ PATHS=(
 PRUNE=(.git .claude node_modules __pycache__ .venv venv)
 SKIP_GLOBS=(
   '*.png' '*.jpg' '*.jpeg' '*.webp' '*.gif' '*.ico' '*.bmp'
-  '*.bak' '*.old' '*.orig' '*.rej' '*.tmp' '*.swp' '*.swo'
+  '*.bak' '*.bak.*' '*.old' '*.old.*' '*.orig' '*.rej' '*.tmp' '*.swp' '*.swo'
   '*.log' '*.pyc' '*.so' '*.o' '*.zwc' '*.bundle'
 )
 

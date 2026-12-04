@@ -11,6 +11,10 @@ import QtQuick.Layouts
 // hyprland.lua binds to ALT+Escape:
 //     hl.bind("ALT + Escape", hl.dsp.global("quickshell:power"))
 //
+// Keys: Left/Right (and Up/Down) move the highlight between buttons, Enter or
+// Space runs the highlighted one, Escape closes. The mouse drives the same
+// highlight, so there is only ever one button lit.
+//
 // Can also be driven from a terminal:
 //     qs ipc call power toggle
 Scope {
@@ -27,6 +31,12 @@ Scope {
     property int labelSize: Theme.fontSize // 文字字号
     property int iconLabelSpacing: 8       // 图标与文字间距
 
+    // Highlighted button, -1 = none. Shared by the mouse (hover) and the
+    // keyboard, so the two can never disagree about what Enter will run.
+    property int selected: -1
+
+    onShownChanged: menu.selected = -1
+
     function toggle() {
         menu.shown = !menu.shown;
     }
@@ -39,6 +49,22 @@ Scope {
     function run(argv) {
         menu.close();
         Quickshell.execDetached(argv);
+    }
+
+    // With nothing selected, Right/Down land on the first button and Left/Up on
+    // the last, so the first key press always puts the highlight somewhere.
+    function moveSelection(delta) {
+        const count = menu.items.length;
+        if (count === 0)
+            return;
+        const from = menu.selected < 0 ? (delta > 0 ? -1 : 0) : menu.selected;
+        menu.selected = (((from + delta) % count) + count) % count;
+    }
+
+    function activateSelected() {
+        if (menu.selected < 0 || menu.selected >= menu.items.length)
+            return;
+        menu.items[menu.selected].action();
     }
 
     GlobalShortcut {
@@ -63,7 +89,13 @@ Scope {
         },
         {
             icon: "\uf186", label: "熄屏",
-            action: () => menu.run(["hyprctl", "dispatch", 'hl.dsp.dpms("disable")']),
+            // Idle.turnOffScreen() hides the menu first and only blanks the panel
+            // a moment later, so the click/key release (and the overlay going
+            // away) cannot be mistaken for a wake-up and undo it.
+            action: () => {
+                menu.close();
+                Idle.turnOffScreen();
+            },
         },
         {
             icon: "\uf021", label: "重启",
@@ -110,10 +142,19 @@ Scope {
 
             // Dim backdrop; click outside the card to dismiss, Escape too.
             Rectangle {
+                id: backdrop
+
                 anchors.fill: parent
                 color: Qt.rgba(0, 0, 0, 0.45)
                 focus: true
                 Keys.onEscapePressed: menu.close()
+                Keys.onLeftPressed: menu.moveSelection(-1)
+                Keys.onRightPressed: menu.moveSelection(1)
+                Keys.onUpPressed: menu.moveSelection(-1)
+                Keys.onDownPressed: menu.moveSelection(1)
+                Keys.onReturnPressed: menu.activateSelected()
+                Keys.onEnterPressed: menu.activateSelected()
+                Keys.onSpacePressed: menu.activateSelected()
 
                 MouseArea {
                     anchors.fill: parent
@@ -121,12 +162,19 @@ Scope {
                 }
             }
 
+            // The backdrop holds the keyboard, so claim it explicitly once the
+            // surface is mapped (same as WallpaperPicker).
+            onVisibleChanged: {
+                if (visible)
+                    backdrop.forceActiveFocus();
+            }
+
             Rectangle {
                 id: card
                 anchors.centerIn: parent
                 width: row.implicitWidth + menu.cardPadding * 2
                 height: row.implicitHeight + menu.cardPadding * 2
-                radius: Theme.barRadius + 6
+                radius: Theme.capsuleRadius + 6
                 color: Theme.barBackground
                 border.width: 6
                 border.color: Theme.surface1
@@ -141,14 +189,17 @@ Scope {
 
                         Rectangle {
                             id: button
+                            required property int index
                             required property var modelData
+
+                            readonly property bool highlighted: menu.selected === index
 
                             implicitWidth: menu.buttonWidth
                             implicitHeight: menu.buttonHeight
-                            radius: Theme.barRadius
-                            color: hover.hovered ? Theme.surface1 : Theme.surface0
+                            radius: Theme.capsuleRadius
+                            color: button.highlighted ? Theme.surface1 : Theme.surface0
                             border.width: 1
-                            border.color: hover.hovered ? Theme.accent : "transparent"
+                            border.color: button.highlighted ? Theme.accent : "transparent"
 
                             Column {
                                 anchors.centerIn: parent
@@ -157,22 +208,23 @@ Scope {
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: button.modelData.icon
-                                    color: hover.hovered ? Theme.accent : Theme.foreground
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: menu.iconSize
+                                    color: button.highlighted ? Theme.accent : Theme.foreground
+                                    font: Theme.font(menu.iconSize)
                                 }
 
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: button.modelData.label
                                     color: Theme.foreground
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: menu.labelSize
+                                    font: Theme.font(menu.labelSize)
                                 }
                             }
 
                             HoverHandler {
-                                id: hover
+                                onHoveredChanged: {
+                                    if (hovered)
+                                        menu.selected = button.index;
+                                }
                             }
 
                             MouseArea {

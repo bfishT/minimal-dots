@@ -16,8 +16,10 @@ Item {
     property int currentMs: 0
     property int durationMs: 0
 
+    visible: root.active
+
     implicitWidth: label.implicitWidth
-    implicitHeight: 22
+    implicitHeight: Theme.itemHeight
 
     function fmtTime(ms) {
         if (!ms || ms < 0)
@@ -29,12 +31,18 @@ Item {
     property string displayText: {
         if (!active)
             return "";
-        const icon = playing ? "\u25b6 " : "\u23f8 ";
+        const icon = playing ? Theme.iconPlay + " " : Theme.iconPause + " ";
         const body = artist.length > 0 ? artist + " - " + title : title;
         const line = icon + body;
-        // waybar-splayer.c: MAX_LENGTH 40 (waybar-splayer.py uses 44)
-        return line.length > 40 ? line.slice(0, 39) + "\u2026" : line;
+        // waybar-splayer.c: MAX_LENGTH 40 (waybar-splayer.py uses 44); the bar
+        // capsule passes something smaller so a long title cannot stretch it.
+        return line.length > root.maxChars
+            ? line.slice(0, root.maxChars - 1) + "\u2026"
+            : line;
     }
+
+    // Truncation length. waybar used 40; the capsule in the bar uses less.
+    property int maxChars: 40
 
     function poll() {
         if (!poller.running)
@@ -68,8 +76,12 @@ Item {
         }
     }
 
+    // Poll fast only while something is playing. When the player is closed
+    // there is no event to wait on, so a slow poll is still needed to notice it
+    // starting; 5s instead of 1s removes ~80% of the process churn (curl
+    // startup alone measured ~0.8% of a core while idle).
     Timer {
-        interval: 1000
+        interval: root.active ? 1000 : 5000
         running: true
         repeat: true
         triggeredOnStart: true
@@ -82,10 +94,7 @@ Item {
         visible: root.active
         text: root.displayText
         color: root.playing ? Theme.accent : Theme.splayerPaused
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize
-        font.bold: root.playing
-        font.italic: !root.playing
+        font: Theme.font(Theme.fontSize, { bold: root.playing, italic: !root.playing })
     }
 
     MouseArea {

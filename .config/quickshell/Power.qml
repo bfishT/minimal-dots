@@ -35,6 +35,11 @@ Singleton {
     // ---- EC 档位只读监听（给 Fn+K 一个反馈）----
     readonly property string ecPath: "/sys/class/platform-profile/platform-profile-0/profile"
 
+    // 脚本自身的“刚切过”时间戳（ms）。脚本改动 EC 后会 notify-send 一次，
+    // 这里读出时间戳，3s 内的变化不再重复弹窗（否则一次按键两个通知）。
+    readonly property string stampPath: Quickshell.env("HOME") + "/.cache/power-profile/last-switch"
+    property double scriptAtMs: 0
+
     // 原始 EC 值：low-power / balanced-performance / performance ...
     property string ecProfile: ""
 
@@ -63,8 +68,20 @@ Singleton {
         if (name === root.announced)
             return;
         root.announced = name;
+        // 脚本（快捷键）已经弹过了，就别再来一条
+        if (Date.now() - root.scriptAtMs < 3000)
+            return;
         Quickshell.execDetached(["notify-send", "-a", "电源模式", "-u", "low",
             "电源模式", "当前: " + root.friendly(name)]);
+    }
+
+    FileView {
+        id: stampFile
+        path: root.stampPath
+        onTextChanged: {
+            var v = parseFloat(stampFile.text());
+            root.scriptAtMs = isNaN(v) ? 0 : v;
+        }
     }
 
     FileView {
@@ -78,7 +95,10 @@ Singleton {
         interval: 1000
         running: true
         repeat: true
-        onTriggered: ecFile.reload()
+        onTriggered: {
+            ecFile.reload();
+            stampFile.reload();
+        }
     }
 
     GlobalShortcut {

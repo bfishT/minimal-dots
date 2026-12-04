@@ -13,3 +13,18 @@ Use `ketch` for external research (web search, page reading, OSS code search, li
 - Search backend is `auto` (Parallel → Exa → Keenable → You.com → Firecrawl → DDG fallback chain, keyless). If a query fails, retry once, then fall back to `curl` directly.
 - For academic paper lookups, prefer arXiv/Semantic Scholar APIs via curl (e.g. `http://export.arxiv.org/api/query?search_query=...`, `https://api.semanticscholar.org/graph/v1/paper/search?query=...`) — they are JSON, keyless, and bot-free. Use `ketch search` for discovery and non-academic sources.
 - For downloading datasets or files, use `curl`/`wget`/`aria2c`/`hf download` directly; ketch is for reading content, not bulk transfer.
+
+## Editing
+
+- `edit` matches `oldText` against the file. Copy it verbatim from the latest `read` output; never retype `.tex`/code from memory or "tidy" it (keep `\(...\)` vs `$...$`, backslashes, indentation, and line breaks).
+- Keep each `oldText` small (2-8 lines) and unique; do not pad with large unchanged regions.
+- If `edit` fails, the error includes the closest actual text with line numbers. Use that text or re-read those lines; do not retry with another guess.
+- For whole-file rewrites or heavily reflowed `.tex`/markdown, prefer `write`.
+
+## Editor / tmux
+
+The user often runs Pi in a tmux pane with Neovim in the adjacent pane. Neovim listens on `$NVIM_PI_SOCK` (the `pi-tmux` helper sets it; default is `/tmp/nvim-pi-<tmux-session>.sock`).
+
+- To open a file for the user, use the `open_in_nvim` tool when it is available; the user can also run `/open path[:line[:col]]`.
+- Never launch interactive `nvim` through the bash tool; it will hang. Use `open_in_nvim` or `nvim --server "$NVIM_PI_SOCK" --remote-expr ...` instead.
+- If the socket is missing, tell the user to start the workspace with `pi-tmux`.

@@ -2,11 +2,13 @@
  * Enhanced Plan Mode
  *
  * Read-only exploration with structured user clarification:
- * - /plan toggles read-only planning mode
+ * - /plan toggles read-only planning mode without discarding an existing plan
+ * - /plan new starts over, /plan edit reopens the current plan for revision,
+ *   /plan execute runs it, /plan cancel escapes a stuck execution
  * - The questionnaire tool lets the model ask several option-based questions
  *   with a free-form "Type something" answer
  * - The user approves, refines, or continues questioning before execution
- * - plan_update tracks execution progress with structured tool calls
+ * - plan_update tracks execution progress and is only active while executing
  * - State is persisted in the pi session and restored on resume/tree branches
  */
 
@@ -16,11 +18,12 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { extractTodoItems, isSafeCommand, markCompletedSteps, type TodoItem, type TodoStatus } from "./utils.ts";
+import { extractTodoItems, isBlockedInPlanMode, markCompletedSteps, type TodoItem, type TodoStatus } from "./utils.ts";
 
 const PLAN_MODE_TOOLS = ["read", "bash", "grep", "find", "ls", "questionnaire"];
 const NORMAL_MODE_TOOLS = ["read", "bash", "edit", "write", "grep", "find", "ls"];
 const PLAN_MODE_DISABLED_TOOLS = new Set(["edit", "write", "plan_update"]);
+const PLAN_UPDATE_TOOL = "plan_update";
 const PLAN_MANAGED_TOOLS = new Set([
 	...PLAN_MODE_TOOLS,
 	...NORMAL_MODE_TOOLS,
@@ -96,7 +99,7 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 			ctx.ui.setStatus("plan-mode", undefined);
 		}
 
-		if (todoItems.length > 0 && (executionMode || planPhase === "completed")) {
+		if (todoItems.length > 0) {
 			const lines = todoItems.map((todo) => {
 				if (todo.completed || todo.status === "completed") {
 					return ctx.ui.theme.fg("success", "☑ ") + ctx.ui.theme.fg("muted", ctx.ui.theme.strikethrough(todo.text));
@@ -129,6 +132,12 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 		]);
 	}
 
+	function setToolActive(name: string, active: boolean): void {
+		const activeTools = pi.getActiveTools();
+		if (activeTools.includes(name) === active) return;
+		pi.setActiveTools(active ? uniqueToolNames([...activeTools, name]) : activeTools.filter((tool) => tool !== name));
+	}
+
 	function enablePlanModeTools(): void {
 		if (toolsBeforePlanMode === undefined) {
 			toolsBeforePlanMode = pi.getActiveTools();
@@ -137,13 +146,18 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 	}
 
 	function restoreNormalModeTools(): void {
-		pi.setActiveTools(toolsBeforePlanMode ?? getNormalModeTools(pi.getActiveTools()));
+		const base = toolsBeforePlanMode ?? getNormalModeTools(pi.getActiveTools());
+		pi.setActiveTools(base.filter((name) => name !== PLAN_UPDATE_TOOL));
 		toolsBeforePlanMode = undefined;
 	}
 
 	function enableExecutionTools(): void {
 		restoreNormalModeTools();
-		pi.setActiveTools(uniqueToolNames([...pi.getActiveTools(), "plan_update"]));
+		setToolActive(PLAN_UPDATE_TOOL, true);
+	}
+
+	function syncToolMode(): void {
+		setToolActive(PLAN_UPDATE_TOOL, executionMode);
 	}
 
 	function persistState(): void {
@@ -167,32 +181,98 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 		planPhase = "planning";
 	}
 
+	function enterPlanMode(ctx: ExtensionContext, reset: boolean): void {
+		const keepExisting = !reset && todoItems.length > 0;
+		planModeEnabled = true;
+		if (keepExisting) {
+			planPhase = "planning";
+		} else {
+			resetPlan();
+		}
+		enablePlanModeTools();
+		updateStatus(ctx);
+		persistState();
+
+		if (keepExisting) {
+			ctx.ui.notify(
+				`Plan Mode 已开启，保留现有 ${todoItems.length} 步计划。直接告诉我要怎么改，或用 /plan new 重新开始。`,
+				"info",
+			);
+		} else {
+			ctx.ui.notify("Plan Mode 已开启：仅禁用写文件/删除等危险操作，联网、tmux 等命令可用。", "info");
+		}
+	}
+
 	function togglePlanMode(ctx: ExtensionContext): void {
 		if (executionMode) {
-			ctx.ui.notify("计划正在执行中，请等待完成后再切换模式。", "warning");
+			ctx.ui.notify("计划正在执行中：用 /plan cancel 退出执行，或等待完成。", "warning");
 			return;
 		}
 
-		planModeEnabled = !planModeEnabled;
 		if (planModeEnabled) {
-			resetPlan();
-			enablePlanModeTools();
-			ctx.ui.notify("Plan Mode 已开启：写文件工具和危险命令已禁用。", "info");
-		} else {
+			planModeEnabled = false;
 			restoreNormalModeTools();
-			planPhase = "idle";
-			ctx.ui.notify("Plan Mode 已关闭：已恢复完整工具权限。", "info");
+			if (todoItems.length === 0) planPhase = "idle";
+			ctx.ui.notify("Plan Mode 已关闭：已恢复完整工具权限。现有计划仍保留，可用 /plan 继续修改。", "info");
+		} else {
+			enterPlanMode(ctx, todoItems.length === 0);
+			return;
 		}
 		updateStatus(ctx);
 		persistState();
 	}
 
-	function beginExecution(ctx: ExtensionContext): void {
+	function cancelExecution(ctx: ExtensionContext): void {
+		if (!executionMode && !planModeEnabled) {
+			ctx.ui.notify("当前没有处于计划或执行模式。", "info");
+			return;
+		}
+		const wasExecuting = executionMode;
+		executionMode = false;
+		planModeEnabled = false;
+		planPhase = "cancelled";
+		restoreNormalModeTools();
+		updateStatus(ctx);
+		persistState();
+		ctx.ui.notify(wasExecuting ? "已退出执行模式，计划已保留，可用 /plan 修改。" : "已退出计划模式，计划已保留。", "info");
+	}
+
+	async function beginExecution(ctx: ExtensionContext): Promise<void> {
+		if (executionMode) {
+			ctx.ui.notify("计划正在执行中。", "warning");
+			return;
+		}
 		if (todoItems.length === 0) {
 			ctx.ui.notify("还没有可执行的计划，请先生成 Plan。", "warning");
 			return;
 		}
-		if (executionMode) return;
+
+		if (todoItems.every((todo) => todo.completed)) {
+			if (!ctx.hasUI) {
+				ctx.ui.notify("当前计划已全部完成。用 /plan 修改计划，或用 /plan new 开始新计划。", "info");
+				return;
+			}
+			const choice = await ctx.ui.select("计划已全部完成，下一步做什么？", [
+				"原计划重新执行",
+				"修改计划",
+				"开始新计划",
+				"取消",
+			]);
+			if (choice === "原计划重新执行") {
+				for (const todo of todoItems) {
+					todo.completed = false;
+					todo.status = "pending";
+				}
+			} else if (choice === "修改计划") {
+				enterPlanMode(ctx, false);
+				return;
+			} else if (choice === "开始新计划") {
+				enterPlanMode(ctx, true);
+				return;
+			} else {
+				return;
+			}
+		}
 
 		planModeEnabled = false;
 		executionMode = true;
@@ -243,7 +323,7 @@ ${remaining}
 	}
 
 	pi.registerCommand("plan", {
-		description: "Toggle read-only plan mode; use /plan ask or /plan execute",
+		description: "Toggle plan mode; /plan new | edit | execute | ask | cancel",
 		handler: async (args, ctx) => {
 			const command = args.trim().toLowerCase();
 			if (command === "ask") {
@@ -254,8 +334,28 @@ ${remaining}
 				requestMoreQuestions();
 				return;
 			}
-			if (command === "execute") {
-				beginExecution(ctx);
+			if (command === "execute" || command === "run") {
+				await beginExecution(ctx);
+				return;
+			}
+			if (command === "new" || command === "reset") {
+				if (executionMode) {
+					ctx.ui.notify("计划正在执行中：先用 /plan cancel 退出执行模式。", "warning");
+					return;
+				}
+				enterPlanMode(ctx, true);
+				return;
+			}
+			if (command === "edit" || command === "modify") {
+				if (executionMode) {
+					ctx.ui.notify("计划正在执行中：先用 /plan cancel 退出执行模式。", "warning");
+					return;
+				}
+				enterPlanMode(ctx, false);
+				return;
+			}
+			if (command === "cancel" || command === "stop" || command === "exit") {
+				cancelExecution(ctx);
 				return;
 			}
 			togglePlanMode(ctx);
@@ -332,10 +432,10 @@ ${remaining}
 		if (!planModeEnabled || event.toolName !== "bash") return;
 
 		const command = String(event.input.command ?? "");
-		if (!isSafeCommand(command)) {
+		if (isBlockedInPlanMode(command)) {
 			return {
 				block: true,
-				reason: `Plan Mode 只允许只读命令，已阻止：${command}`,
+				reason: `Plan Mode 已阻止会修改/删除文件或影响系统的命令：${command}`,
 			};
 		}
 	});
@@ -375,6 +475,7 @@ ${remaining}
 	});
 
 	pi.on("before_agent_start", async () => {
+		syncToolMode();
 		if (executionMode && todoItems.length > 0) {
 			const remaining = todoItems
 				.filter((todo) => !todo.completed)
@@ -390,10 +491,16 @@ ${remaining}
 		}
 
 		if (planModeEnabled) {
+			const existingPlan =
+				todoItems.length > 0
+					? `\n\n当前计划（可以直接在此基础上修改）：\n${todoItems
+							.map((todo) => `${todo.step}. [${todo.completed ? "已完成" : todo.status ?? "pending"}] ${todo.text}`)
+							.join("\n")}`
+					: "";
 			return {
 				message: {
 					customType: "plan-mode-context",
-					content: `[PLAN MODE]\n\n当前处于只读计划模式：\n- 不要修改文件。\n- 不要运行有副作用的命令。\n- 可以读取、搜索和分析项目。\n- 只有当信息不足且会影响方案时，才调用 questionnaire 工具。\n- questionnaire 一次最多询问 3-5 个相关问题，并允许用户自定义回答。\n- 收到答案后，结合答案继续分析。\n- 最终请在 Plan: 标题下输出详细的编号计划。\n\nPlan:\n1. 步骤标题 - 详细说明\n2. 步骤标题 - 详细说明`,
+					content: `[PLAN MODE]\n\n当前处于计划模式（只读分析，但可自由上网）：\n- 不要修改、创建或删除文件（edit/write 工具已禁用）。\n- 不要运行会修改/删除文件或影响系统的命令（如 rm、mv、sed -i、tee、> 重定向、sudo、kill 等）。\n- 联网、ssh/scp、tmux、查看日志、构建/测试等命令都可以正常使用。\n- 可以读取、搜索和分析项目。\n- 只有当信息不足且会影响方案时，才调用 questionnaire 工具。\n- questionnaire 一次最多询问 3-5 个相关问题，并允许用户自定义回答。\n- 收到答案后，结合答案继续分析。\n- 如果用户要求修改已有计划，必须输出完整的、修改后的 Plan: 编号列表，不要只描述差异。\n- 最终请在 Plan: 标题下输出详细的编号计划。${existingPlan}\n\nPlan:\n1. 步骤标题 - 详细说明\n2. 步骤标题 - 详细说明`,
 					display: false,
 				},
 			};
@@ -417,16 +524,23 @@ ${remaining}
 			if (todoItems.every((todo) => todo.completed)) {
 				executionMode = false;
 				planPhase = "completed";
+				restoreNormalModeTools();
 				pi.sendMessage(
 					{
 						customType: "plan-complete",
-						content: `**Plan Complete!** ✓\n\n${todoItems.map((todo) => `~~${todo.text}~~`).join("\n")}`,
+						content: `**Plan Complete!** ✓\n\n${todoItems.map((todo) => `~~${todo.text}~~`).join("\n")}\n\n用 /plan 修改计划并重新执行，或用 /plan new 开始新计划。`,
 						display: true,
 					},
 					{ triggerTurn: false },
 				);
 				updateStatus(ctx);
 				persistState();
+			} else if (ctx.hasUI) {
+				const remaining = todoItems.filter((todo) => !todo.completed).length;
+				ctx.ui.notify(
+					`本轮执行结束，还有 ${remaining} 步未完成：/plan execute 继续执行，/plan cancel 退出执行模式。`,
+					"info",
+				);
 			}
 			return;
 		}
@@ -436,8 +550,17 @@ ${remaining}
 		const lastAssistant = [...event.messages].reverse().find(isAssistantMessage);
 		if (!lastAssistant) return;
 
-		const extracted = extractTodoItems(getTextContent(lastAssistant));
-		if (extracted.length === 0) return;
+		const lastText = getTextContent(lastAssistant);
+		const extracted = extractTodoItems(lastText);
+		if (extracted.length === 0) {
+			if (/(^|\n)\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:Plan|计划)/i.test(lastText)) {
+				ctx.ui.notify(
+					"未能从回复中解析出 Plan: 编号步骤。请让模型按 “Plan:” + “1. 步骤” 的格式重新输出，或用 /plan new 重新规划。",
+					"warning",
+				);
+			}
+			return;
+		}
 
 		todoItems = extracted;
 		planPhase = "awaiting-approval";
@@ -453,7 +576,7 @@ ${remaining}
 		]);
 
 		if (choice === "执行计划") {
-			beginExecution(ctx);
+			await beginExecution(ctx);
 		} else if (choice === "继续提问") {
 			requestMoreQuestions();
 		} else if (choice === "手动修改计划") {
@@ -516,8 +639,9 @@ ${remaining}
 
 		if (executionMode) {
 			enableExecutionTools();
-		} else if (planModeEnabled) {
-			enablePlanModeTools();
+		} else {
+			if (planModeEnabled) enablePlanModeTools();
+			syncToolMode();
 		}
 		updateStatus(ctx);
 	});

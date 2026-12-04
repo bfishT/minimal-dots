@@ -2,6 +2,13 @@ singleton Theme 1.0 Theme.qml
 singleton Brightness 1.0 Brightness.qml
 singleton Idle 1.0 Idle.qml
 singleton Power 1.0 Power.qml
+singleton Popups 1.0 Popups.qml
+singleton Net 1.0 Net.qml
+singleton Bt 1.0 Bt.qml
+singleton Mako 1.0 Mako.qml
+singleton NightLight 1.0 NightLight.qml
+singleton Playback 1.0 Playback.qml
+singleton SPlayerApi 1.0 SPlayerApi.qml
 
 Backlight 1.0 Backlight.qml
 Battery 1.0 Battery.qml
@@ -9,8 +16,6 @@ Clock 1.0 Clock.qml
 Cpu 1.0 Cpu.qml
 IdleInhibitorBar 1.0 IdleInhibitorBar.qml
 Memory 1.0 Memory.qml
-Mode 1.0 Mode.qml
-MonitorCommand 1.0 MonitorCommand.qml
 PowerMenu 1.0 PowerMenu.qml
 NetworkStatus 1.0 NetworkStatus.qml
 PulseAudio 1.0 PulseAudio.qml
@@ -19,3 +24,25 @@ Tray 1.0 Tray.qml
 TrayMenu 1.0 TrayMenu.qml
 TrayMenuList 1.0 TrayMenuList.qml
 Workspaces 1.0 Workspaces.qml
+StatRow 1.0 StatRow.qml
+Capsule 1.0 Capsule.qml
+StatsPopup 1.0 StatsPopup.qml
+ActiveWindow 1.0 ActiveWindow.qml
+WallpaperPicker 1.0 WallpaperPicker.qml
+
+ClockPanel 1.0 ClockPanel.qml
+ClockPanelWindow 1.0 ClockPanelWindow.qml
+PanelTabs 1.0 PanelTabs.qml
+PanelPageHost 1.0 PanelPageHost.qml
+PanelCard 1.0 PanelCard.qml
+PanelTile 1.0 PanelTile.qml
+PanelSlider 1.0 PanelSlider.qml
+MiniBar 1.0 MiniBar.qml
+CalendarGrid 1.0 CalendarGrid.qml
+MediaPage 1.0 MediaPage.qml
+OverviewPage 1.0 OverviewPage.qml
+ControlsPage 1.0 ControlsPage.qml
+NetworkPage 1.0 NetworkPage.qml
+NotificationsPage 1.0 NotificationsPage.qml
+WifiList 1.0 WifiList.qml
+BluetoothList 1.0 BluetoothList.qml

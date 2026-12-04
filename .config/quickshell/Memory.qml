@@ -7,39 +7,51 @@ Item {
     property int interval: 30000
     property string current: "--"
 
+    // Numeric form for the stats popup's progress bar.
+    property real usedGb: 0
+    property real totalGb: 0
+    readonly property real fraction: root.totalGb > 0 ? root.usedGb / root.totalGb : 0
+
     implicitWidth: label.implicitWidth
-    implicitHeight: 22
+    implicitHeight: Theme.itemHeight
 
     Text {
         id: label
         anchors.verticalCenter: parent.verticalCenter
         text: root.current
         color: Theme.foreground
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize
+        font: Theme.barFont
     }
 
-    Process {
-        id: proc
-        command: ["cat", "/proc/meminfo"]
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                const total = text.match(/^MemTotal:\s+(\d+) kB/m);
-                const avail = text.match(/^MemAvailable:\s+(\d+) kB/m);
-                if (!total || !avail)
-                    return;
-                const usedKb = Number(total[1]) - Number(avail[1]);
-                root.current = Theme.iconMemory + "  " + (usedKb / 1048576).toFixed(2) + "GB";
-            }
-        }
+    function sample(raw) {
+        if (!raw || raw.length === 0)
+            return;
+        const total = raw.match(/^MemTotal:\s+(\d+) kB/m);
+        const avail = raw.match(/^MemAvailable:\s+(\d+) kB/m);
+        if (!total || !avail)
+            return;
+        const usedKb = Number(total[1]) - Number(avail[1]);
+        root.usedGb = usedKb / 1048576;
+        root.totalGb = Number(total[1]) / 1048576;
+        root.current = Theme.iconMemory + "  " + root.usedGb.toFixed(2) + "GB";
     }
+
+    // In-process read, same reasoning as Cpu.qml: no reason to fork `cat`.
+    FileView {
+        id: memFile
+        path: "/proc/meminfo"
+        blockLoading: true
+        printErrors: false
+        onTextChanged: root.sample(memFile.text())
+    }
+
+    Component.onCompleted: root.sample(memFile.text())
 
     Timer {
         interval: root.interval
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: if (!proc.running) proc.running = true
+        onTriggered: memFile.reload()
     }
 }

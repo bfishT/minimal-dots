@@ -18,6 +18,40 @@ Column {
         menu: root.handle
     }
 
+    // Natural width of the widest label at this level. The rows themselves fill
+    // whatever width the menu is given (`width: parent.width`), so the widest
+    // text has to be measured separately — otherwise the menu can only be a
+    // fixed width and short menus end up with a dead band on the right.
+    readonly property real naturalWidth: measure.implicitWidth
+    // Whether any entry in this level carries an icon; the icon slot collapses
+    // when it does not, so its width must only be reserved when needed.
+    readonly property bool hasIcon: {
+        // `children` is an UntypedObjectModel: indexing it (and `.length`) only
+        // works for the model itself, so JS has to go through `.values`.
+        // Without this the loop never ran and the icon slot was never reserved.
+        const kids = opener.children.values;
+        for (let i = 0; i < kids.length; ++i)
+            if (kids[i].icon && kids[i].icon.length > 0)
+                return true;
+        return false;
+    }
+
+    Column {
+        id: measure
+        visible: false
+
+        Repeater {
+            model: opener.children
+
+            Text {
+                required property QsMenuEntry modelData
+
+                text: modelData.text
+                font: Theme.barFont
+            }
+        }
+    }
+
     Repeater {
         model: opener.children
 
@@ -55,11 +89,18 @@ Column {
                 implicitHeight: 30
                 visible: !entry.isSep
 
+                // Hover highlight: the accent hue as an 18% tint (see
+                // Theme.activeBg). Opaque accent/hue colours made the row look
+                // like a piece of the wallpaper.
                 Rectangle {
-                    id: bg
                     anchors.fill: parent
                     radius: 8
                     color: hover.containsMouse ? Theme.activeBg : "transparent"
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.animFast
+                        }
+                    }
                 }
 
                 RowLayout {
@@ -80,9 +121,8 @@ Column {
                                 return entry.modelData.checkState === Qt.Checked ? "\u2713" : "";
                             return "";
                         }
-                        color: hover.containsMouse ? Theme.activeFg : Theme.foreground
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        color: Theme.foreground
+                        font: Theme.barFontSmall
                     }
 
                     Image {
@@ -99,11 +139,8 @@ Column {
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
                         text: entry.modelData.text
-                        color: !entry.modelData.enabled ? Theme.subtext
-                            : hover.containsMouse ? Theme.activeFg
-                            : Theme.foreground
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSize
+                        color: !entry.modelData.enabled ? Theme.subtext : Theme.foreground
+                        font: Theme.barFont
                         elide: Text.ElideRight
                     }
 
@@ -112,7 +149,7 @@ Column {
                         visible: entry.hasChildren
                         text: entry.expanded ? "\u25be" : "\u25b8"
                         color: Theme.subtext
-                        font.pixelSize: 11
+                        font: Theme.barFontSmall
                     }
                 }
 

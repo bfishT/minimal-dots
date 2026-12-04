@@ -5,16 +5,18 @@ import QtQuick
 
 pragma Singleton
 
-// Idle handling, backed by the wlr-idle-notify protocol (the same mechanism
-// hypridle/swayidle use). Turns the displays off after a period of inactivity
-// and wakes them again on input.
+// Idle handling, backed by the ext-idle-notify protocol (the same mechanism
+// hypridle/swayidle use). Turns the displays off after a period of inactivity.
+// Waking is the compositor's job: hyprland.lua sets misc:key_press_enables_dpms,
+// so a key press relights a blanked panel, and misc:mouse_move_enables_dpms is
+// off so pointer motion does not (see the resume comment below).
 //
 // On this laptop the NVIDIA dGPU drives the panel, so DPMS-off only drops GPU
 // draw by ~2W (12W -> 10W); it is NOT a low-power state and the fan keeps
 // spinning. Only the suspend stage actually powers the machine down. Enable it
 // by setting suspendTimeout below.
 //
-// NOTE: this Hyprland (0.56+, Lua config) does not accept the classic
+// NOTE: this Hyprland (Lua config) does not accept the classic
 // `hyprctl dispatch dpms off`; the dispatcher must be a Lua expression, so we
 // send `hl.dsp.dpms("disable" / "enable")`.
 Singleton {
@@ -36,8 +38,15 @@ Singleton {
     // the fan. Set e.g. 1800 (30 min) to enable. Inhibitors are respected.
     property int suspendTimeout: 0
 
-    // Tracks whether *we* put the panel to sleep, so resume only wakes a
-    // display we turned off and never clobbers a manual DPMS state.
+    // Manual "keep the screen on" override, surfaced as the eye icon in the
+    // bar (IdleInhibitorBar). While true the compositor idle inhibitor is held,
+    // so none of the monitors below fire. Persisted to the shell state
+    // directory so the choice survives config reloads and shell restarts.
+    property bool inhibited: false
+
+    // Whether the panel is currently asleep because of us (idle or the menu's
+    // "熄屏" button). Cleared as soon as the idle notification resumes; the
+    // compositor does the actual waking, we only track it.
     property bool screenOff: false
 
     function dpms(on) {
@@ -45,7 +54,34 @@ Singleton {
             on ? 'hl.dsp.dpms("enable")' : 'hl.dsp.dpms("disable")']);
     }
 
-    // Screen off on idle, back on at resume.
+    // Delay between an explicit "熄屏" request and the dpms dispatch. Such a
+    // request always comes from a click or a key press, and Hyprland re-enables
+    // DPMS on the matching key event (misc:key_press_enables_dpms), so asking
+    // for it in the same frame makes the panel flash off and straight back on.
+    property int manualOffDelay: 400
+
+    // Blank the panel on demand (power menu button, keybind). Deferred, so the
+    // input that asked for it lands first.
+    function turnOffScreen() {
+        manualOffTimer.restart();
+    }
+
+    Timer {
+        id: manualOffTimer
+        interval: root.manualOffDelay
+
+        onTriggered: {
+            root.screenOff = true;
+            root.dpms(false);
+        }
+    }
+
+    // Screen off on idle. The wake side belongs to the compositor: Hyprland
+    // re-enables DPMS itself on the key press that ends the idle period
+    // (misc:key_press_enables_dpms in hyprland.lua), so enable only the
+    // bookkeeping here. Dispatching dpms("enable") from this handler would make
+    // every resume a wake - including plain pointer motion - and that is what
+    // used to relight the panel right after it was put to sleep.
     IdleMonitor {
         id: screenOffMonitor
         enabled: root.screenOffTimeout > 0
@@ -56,9 +92,8 @@ Singleton {
             if (isIdle) {
                 root.screenOff = true;
                 root.dpms(false);
-            } else if (root.screenOff) {
+            } else {
                 root.screenOff = false;
-                root.dpms(true);
             }
         }
     }
@@ -94,5 +129,22 @@ Singleton {
                 Quickshell.execDetached(["sh", "-c",
                     root.lockCommand + " & sleep 0.4; systemctl suspend"]);
         }
+    }
+
+    // Backing store for `inhibited`. blockLoading makes text() a synchronous
+    // read during startup; setText writes the new value on every toggle.
+    FileView {
+        id: inhibitState
+        path: Quickshell.statePath("idle-inhibited")
+        blockLoading: true
+        printErrors: false
+    }
+
+    Component.onCompleted: {
+        root.inhibited = inhibitState.text().trim() === "1";
+    }
+
+    onInhibitedChanged: {
+        inhibitState.setText(root.inhibited ? "1" : "0");
     }
 }

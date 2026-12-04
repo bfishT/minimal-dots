@@ -18,6 +18,8 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("fcitx5")
 	hl.exec_cmd("swww-daemon")
 	hl.exec_cmd("quickshell")
+	-- Window borders follow the wallpaper; palette.json may already exist.
+	hl.exec_cmd("~/.scripts/apply-colors.sh")
 	hl.exec_cmd("mako")
 	hl.exec_cmd("zsh ~/.tmp/pacman.serve")
 	hl.exec_cmd("hyprctl setcursor Bibata-Modern-Classic 24")
@@ -30,7 +32,7 @@ end)
 --##################### monitors ######################
 
 hl.monitor({ output = "eDP-1", mode = "1920x1080@144", position = "0x0", scale = 1 })
-hl.monitor({ output = "HDMI-A-1", mode = "1920x1080@120", position = "1920x0", scale = 1 })
+hl.monitor({ output = "HDMI-A-1", mode = "2560x1440@120", position = "1920x0", scale = 1 })
 
 --##################### variables ######################
 
@@ -83,12 +85,19 @@ hl.config({
 	},
 })
 
--- Wake the displays on any input. Needed so the manual "熄屏" action (and the
--- Quickshell idle manager's resume path) can always be woken again.
+-- Wake the displays on a key press only.
+--
+-- mouse_move_enables_dpms must stay off: any pointer motion (a bump on the
+-- desk, the touchpad's own jitter, the cursor re-entering a surface while the
+-- power menu closes) re-enable DPMS, which made both the idle screen-off and the
+-- menu's "熄屏" flash off and immediately back on. A key press is the only wake
+-- source now, and Quickshell does not enable DPMS itself on resume (see
+-- ~/.config/quickshell/Idle.qml), so this option is what actually wakes a
+-- blanked panel.
 hl.config({
 	misc = {
 		key_press_enables_dpms = true,
-		mouse_move_enables_dpms = true,
+		mouse_move_enables_dpms = false,
 	},
 })
 
@@ -102,14 +111,29 @@ hl.device({
 
 hl.config({ animations = { enabled = true } })
 
+-- speed is in deciseconds (1 = 100ms). Keep open/close roughly symmetric.
 hl.curve("myBezier", { type = "bezier", points = { { 0.05, 1 }, { 0.1, 1.05 } } })
+-- Symmetric ease-in-out. "default" is heavily front-loaded, which makes short
+-- animations look like they are skipped; this one stays readable start to end.
+hl.curve("smooth", { type = "bezier", points = { { 0.25, 0.1 }, { 0.25, 1 } } })
 
-hl.animation({ leaf = "windows", enabled = true, speed = 1, bezier = "myBezier" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 7, bezier = "default", style = "popin 80%" })
-hl.animation({ leaf = "border", enabled = true, speed = 10, bezier = "default" })
-hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "default" })
-hl.animation({ leaf = "fade", enabled = true, speed = 7, bezier = "default" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 6, bezier = "default" })
+hl.animation({ leaf = "windows", enabled = true, speed = 5, bezier = "myBezier" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 6, bezier = "myBezier", style = "popin 85%" })
+-- Close: 8 = ~800ms, long enough to actually read the popin + fade.
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 6, bezier = "smooth", style = "popin 85%" })
+-- Window move / swap. Set enabled = false for 1:1 mouse drag (no animation at all).
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 6, bezier = "smooth" })
+hl.animation({ leaf = "border", enabled = true, speed = 5, bezier = "default" })
+-- apply-colors.sh derives the gradient angle from the wallpaper hue, so "once"
+-- sweeps the angle on every wallpaper switch. "loop" would repaint each frame.
+hl.animation({ leaf = "borderangle", enabled = true, speed = 6, bezier = "default", style = "once" })
+hl.animation({ leaf = "fade", enabled = true, speed = 3, bezier = "default" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 2, bezier = "default" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 6, bezier = "smooth" })
+hl.animation({ leaf = "fadePopups", enabled = true, speed = 2, bezier = "default" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 4, bezier = "default", style = "slidefade 20%" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3, bezier = "default", style = "slidefadevert 20%" })
+hl.animation({ leaf = "layers", enabled = true, speed = 2, bezier = "default", style = "fade" })
 
 --##################### workspace rules ######################
 
@@ -148,6 +172,14 @@ hl.window_rule({
 	no_anim = true,
 })
 
+-- Wallpaper picker: frosted glass instead of a solid slab.
+hl.layer_rule({
+	name = "qs_wallpapers_blur",
+	match = { namespace = "quickshell:wallpapers" },
+	blur = true,
+	ignore_alpha = 0.2,
+})
+
 --##################### keybinds ######################
 
 local mainMod = "ALT"
@@ -157,7 +189,9 @@ hl.bind(mainMod .. " + SHIFT + Q", hl.dsp.window.close())
 hl.bind(mainMod .. " + Q", hl.dsp.exec_cmd("alacritty"))
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd("fuzzel --list-executables-in-path -p \" \" --fuzzy-max-distance 2"))
 hl.bind(mainMod .. " + D", hl.dsp.exec_cmd("fuzzel -p \" \" --fuzzy-max-distance 2"))
-hl.bind(mainMod .. " + Y", hl.dsp.exec_cmd("swww img \"$(find ~/Pictures/Wallpapers -type f | shuf -n 1)\" --transition-type none"))
+-- Y opens the wallpaper picker; SHIFT+Y still sets a random one immediately.
+hl.bind(mainMod .. " + Y", hl.dsp.exec_cmd("qs ipc call popups wallpapers"))
+hl.bind(mainMod .. " + SHIFT + Y", hl.dsp.exec_cmd("~/.scripts/wallpaper.sh"))
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen())
 hl.bind(mainMod .. " + T", hl.dsp.window.float())
 
@@ -181,8 +215,11 @@ hl.bind(mainMod .. " + SHIFT + A", hl.dsp.exec_cmd(
 hl.bind(mainMod .. " + U", hl.dsp.exec_cmd("~/.scripts/lock-all.sh"))
 -- session / power menu (lock / screen off / reboot / power off / logout)
 hl.bind(mainMod .. " + Escape", hl.dsp.global("quickshell:power"))
--- power profile toggle (power-saver <-> performance; performance needs round DC)
-hl.bind(mainMod .. " + SHIFT + P", hl.dsp.global("quickshell:powerprofile"))
+-- power profile toggle: 省电(EC low-power) <-> 性能(EC performance)
+-- 直接跑脚本，不依赖 quickshell；脚本内部自己发通知。
+-- （性能档在 ppd 里是用 `set balanced` 实现的，`set performance` 会被 EC 拒绝；
+--   需要 qs 那条通道时仍可用 `qs ipc call powerprofile toggle`）
+hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("~/.scripts/power-profile.sh"))
 hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd("/home/zxf/.local/bin/pushclipboard"))
 
 -- workspaces
@@ -239,7 +276,7 @@ hl.bind(mainMod .. " + Z", hl.dsp.window.swap({ direction = "right" }))
 
 hl.bind("SUPER + SUPER_L", hl.dsp.global("caelestia:launcher"), { release = true })
 hl.bind("SUPER + K", hl.dsp.global("caelestia:showall"))
-hl.bind("SUPER + N", hl.dsp.global("caelestia:sidebar"))
+hl.bind("SUPER + N", hl.dsp.global("quickshell:clockpanel"))
 hl.bind("CTRL + ALT + Delete", hl.dsp.global("caelestia:session"))
 hl.bind("CTRL + ALT + C", hl.dsp.global("caelestia:clearNotifs"))
 hl.bind("SUPER + L", hl.dsp.global("caelestia:lock"))

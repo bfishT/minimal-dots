@@ -39,9 +39,10 @@ Item {
                 TrayMenu {
                     id: contextMenu
                     menuHandle: trayDelegate.modelData.menu
-                    targetItem: trayDelegate
+                    anchorItem: trayDelegate
                     // Resolved here, in the bar window's scope.
                     anchorWindow: QsWindow.window
+                    targetScreen: QsWindow.window ? QsWindow.window.screen : null
                 }
 
                 MouseArea {

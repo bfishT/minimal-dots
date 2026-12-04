@@ -1,37 +1,32 @@
 //@ pragma IconTheme Tela-circle-grey
 
 import Quickshell
-import Quickshell.Io
-import Quickshell.Services.SystemTray
-import Quickshell.Services.Pipewire
 import Quickshell.Hyprland
 import QtQuick
 import QtQuick.Layouts
 
+// Three floating capsules instead of one full-width strip:
+//
+//   [ logo | workspaces | network | now-playing ]   [ 12:34 周五 ]   [ tray | idle | bright | vol | batt | power ]
+//
+// The `//@ pragma IconTheme` line above is load-bearing: it pins the tray
+// icons (fcitx5 included) to ~/.icons/Tela-circle-grey. Without it Qt falls
+// back to the icon theme from qt5ct/GTK (Tela-circle-green) and the tray
+// changes colour. Do not drop it while reordering this file.
+//
+// Why the change: a single 30px strip with eight equal-weight modules had no
+// visual hierarchy — the CPU percentage sat at the same size and brightness as
+// the clock, and the left half (all text) was twice as wide as the right (all
+// icons). Splitting into capsules gives every group a boundary, lets the clock
+// be the only large text, and moves the numbers nobody needs at a glance
+// (CPU/memory) into the popup under the logo.
 ShellRoot {
     id: root
 
-    readonly property real barHeight: Theme.barHeight
-    readonly property real barMargin: Theme.barMargin
-    readonly property real barRadius: Theme.barRadius
-
-    // Activate the idle manager (dpms-off + optional auto-lock). Tune the
-    // timeouts and the lock command in Idle.qml. Referencing the singleton
-    // here keeps it alive for the whole shell.
+    // Singletons are referenced so they stay alive for the whole shell.
     readonly property var idle: Idle
-
-    // Activate the power-profile toggle singleton (GlobalShortcut + IPC).
-    // Bound to ALT+SHIFT+P via hyprland.lua.
     readonly property var power: Power
 
-    // Spacing tokens. Left block is grouped (stats together, then network,
-    // then media); right block uses one uniform gap. Tune these only.
-    readonly property real moduleSpacing: 10   // gap inside a group
-    readonly property real groupExtra: 12       // extra gap between groups (10 + 12 = 22)
-    readonly property real rightSpacing: 14     // uniform gap on the right
-    readonly property real edgePadding: 10      // first/last content to bar edge (waybar: 10)
-
-    // One bar per connected monitor, like waybar.
     Variants {
         model: Quickshell.screens
 
@@ -44,91 +39,148 @@ ShellRoot {
             anchors.top: true
             anchors.left: true
             anchors.right: true
-            implicitHeight: root.barHeight
-            margins.top: root.barMargin
-            margins.left: root.barMargin
-            margins.right: root.barMargin
-            exclusiveZone: root.barHeight
+            implicitHeight: Theme.barHeight
+            margins.top: Theme.barMargin
+            margins.left: Theme.barMargin
+            margins.right: Theme.barMargin
+            // Computed in Theme so the visible gap to windows is a single
+            // number (windowGap) instead of a side effect of the margin.
+            exclusiveZone: Theme.exclusiveZone
             color: "transparent"
 
-            Rectangle {
-                id: barBackground
-                anchors.fill: parent
-                radius: root.barRadius
-                color: Theme.barBackground
+            // ---- left: launcher + workspaces + network + now playing ------
+            Capsule {
+                id: leftCapsule
 
-                // Scroll anywhere on the bar to adjust volume; Shift for
-                // brightness. Kept below the modules so their own click areas
-                // stay on top.
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.NoButton
-                    onWheel: (wheel) => {
-                        const up = wheel.angleDelta.y > 0;
-                        if (wheel.modifiers & Qt.ShiftModifier) {
-                            if (up) Brightness.increase();
-                            else Brightness.decrease();
-                            return;
-                        }
-                        const sink = Pipewire.defaultAudioSink;
-                        // Don't change volume while muted.
-                        if (sink && sink.audio && !sink.audio.muted) {
-                            const step = 0.05;
-                            sink.audio.volume = Math.max(0, Math.min(1,
-                                sink.audio.volume + (up ? step : -step)));
-                        }
+                anchors.left: parent.left
+                anchors.top: parent.top
+                hoverable: true
+                // Highlight only the capsule that actually opened the popup.
+                open: Popups.isShowing(barWindow.modelData.name)
+                // Lets the popup tell "pointer still on the logo" apart from
+                // "pointer left the whole thing".
+                onHoveredChanged: Popups.setCapsuleHover(barWindow.modelData.name, hovered)
+
+                Text {
+                    id: logo
+
+                    text: Theme.iconLogo
+                    color: Theme.accent
+                    font: Theme.barFontLarge
+
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        acceptedButtons: Qt.LeftButton
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Popups.toggleStats(barWindow.modelData.name)
                     }
                 }
 
-                Item {
-                    id: barContent
-                    anchors.fill: parent
+                Workspaces {
+                    monitorName: barWindow.modelData.name
+                }
 
-                    // Left block, pinned to the left edge.
-                    // Group 1: Cpu + Memory. Group 2: NetworkStatus. Group 3: SPlayer.
-                    RowLayout {
-                        id: leftBlock
-                        anchors.left: parent.left
-                        anchors.leftMargin: root.edgePadding
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: root.moduleSpacing
+                // Network moved to the right capsule: the left side is
+                // navigation and context, the right side is status.
+                ActiveWindow {
+                    maxWidth: 260
+                }
 
-                        Cpu {}
-                        Memory {}
-                        NetworkStatus { Layout.leftMargin: root.groupExtra }
-                        SPlayer { Layout.leftMargin: root.groupExtra }
-                    }
+                // Hidden (and thus zero-width) unless something is playing, so
+                // the capsule grows and shrinks with the track.
+                SPlayer {
+                    maxChars: 24
+                }
+            }
 
-                    // Center block, pinned to the true horizontal center so
-                    // wide left/right blocks cannot push it off-center.
-                    Workspaces {
-                        id: centerBlock
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.verticalCenter: parent.verticalCenter
-                        monitorName: barWindow.modelData.name
-                    }
+            // ---- centre: clock -------------------------------------------
+            Capsule {
+                id: clockCapsule
 
-                    // Right block, pinned to the right edge, uniform spacing.
-                    RowLayout {
-                        id: rightBlock
-                        anchors.right: parent.right
-                        anchors.rightMargin: root.edgePadding
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: root.rightSpacing
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                // Hover tint + open highlight, same affordance as the logo: the
+                // capsule that owns a panel says so while the panel is up.
+                hoverable: true
+                clickable: true
+                open: Popups.clockOpen && Popups.clockScreen === barWindow.modelData.name
+                // While the panel is up this capsule *is* the panel (same
+                // rectangle at rest), so hide it: otherwise its clock text shows
+                // through the card's translucent background.
+                opacity: Popups.isClockShowing(barWindow.modelData.name) ? 0 : 1
 
-                        Tray {}
-                        IdleInhibitorBar { targetWindow: barWindow }
-                        PulseAudio {}
-                        Backlight {}
-                        Battery {}
-                        Clock {}
+                Behavior on opacity {
+                    NumberAnimation { duration: Theme.animFast }
+                }
+
+                // The capsule width is handed to the panel: it starts its expand
+                // animation from exactly this rectangle.
+                onClicked: Popups.toggleClock(barWindow.modelData.name, clockCapsule.width)
+
+                Clock {}
+            }
+
+            // ---- right: tray + system controls + session ------------------
+            Capsule {
+                anchors.right: parent.right
+                anchors.top: parent.top
+
+                Tray {}
+
+                NetworkStatus {
+                    iconOnly: true
+                }
+
+                PulseAudio {}
+
+                Backlight {}
+
+                Battery {}
+
+                // Sits at the normal item spacing: the extra group gap made it
+                // look detached from the readings and glued to the power button.
+                IdleInhibitorBar {
+                    targetWindow: barWindow
+                }
+
+                Text {
+                    text: Theme.iconPower
+                    color: Theme.foreground
+                    font: Theme.font(14)
+
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        acceptedButtons: Qt.LeftButton
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: powerMenu.toggle()
                     }
                 }
             }
         }
     }
 
-    // Session / power overlay, toggled by the "quickshell:power" global
-    // shortcut (ALT+Escape in hyprland.lua).
-    PowerMenu {}
+    // Detail popup under the left capsule, one per screen. StatsPopup has a
+    // required `modelData`, so it has to live inside a Variants: a bare
+    // `StatsPopup {}` silently creates one window on whichever monitor happened
+    // to be first and puts the popup on the wrong screen.
+    Variants {
+        model: Quickshell.screens
+
+        StatsPopup {}
+    }
+
+    // Wallpaper filmstrip (SUPER+Y).
+    WallpaperPicker {}
+
+    // Clock panel, opened by clicking the centre capsule or SUPER+N. The Scope
+    // registers the global shortcut and creates one window per screen.
+    ClockPanel {}
+
+    // Session menu, also bound to ALT+Escape via the "quickshell:power"
+    // global shortcut.
+    PowerMenu {
+        id: powerMenu
+    }
 }

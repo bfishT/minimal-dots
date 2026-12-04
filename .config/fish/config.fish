@@ -62,3 +62,5 @@ set -xg PATH $PATH /opt/cuda/bin
 set -xg INCLUDE_PATH $INCLUDE_PATH /opt/cuda/include
 set -xg LD_LIBRARY_PATH $LD_LIBRARY_PATH /opt/cuda/lib64
 set -xg CUDA_HOME /opt/cuda
+
+

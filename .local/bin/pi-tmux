@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Start Pi and Neovim side by side in one tmux window.
+#
+#   pi-tmux [session-name]
+#
+# Left pane:  pi
+# Right pane: nvim --listen <socket> .
+#
+# The socket is exported to Pi as NVIM_PI_SOCK, so the open-in-nvim extension
+# can send files to the nvim pane without leaving the TUI.
+set -euo pipefail
+
+session="${1:-pi}"
+safe_session="$(printf '%s' "$session" | tr -c 'A-Za-z0-9_.-' '_')"
+sock="${NVIM_PI_SOCK:-/tmp/nvim-pi-${safe_session}.sock}"
+
+if tmux has-session -t "$session" 2>/dev/null; then
+	if [ -n "${TMUX:-}" ]; then
+		exec tmux switch-client -t "$session"
+	fi
+	exec tmux attach -t "$session"
+fi
+
+tmux new-session -d -s "$session" -c "$PWD" "NVIM_PI_SOCK=$(printf %q "$sock") pi"
+tmux split-window -h -l 50% -t "$session:0" -c "$PWD" "nvim --listen $(printf %q "$sock") ."
+tmux select-pane -t "$session:0.0"
+
+if [ -n "${TMUX:-}" ]; then
+	exec tmux switch-client -t "$session"
+fi
+exec tmux attach -t "$session"

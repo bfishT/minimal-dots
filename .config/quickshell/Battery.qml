@@ -50,16 +50,19 @@ Item {
     }
 
     implicitWidth: label.implicitWidth
-    implicitHeight: 22
+    implicitHeight: Theme.itemHeight
 
+    property bool showValue: true
+
+    // Icon + value + '%' as one run of text at the body size. An earlier
+    // revision split the number off into 10px subtext, which read as too small
+    // and lost the unit; this is the version that stays legible at arm's length.
     Text {
         id: label
         anchors.verticalCenter: parent.verticalCenter
         visible: root.hasBattery
-        // waybar format "{icon}&#8239;{capacity}%"
-        text: root.icon() + "\u202f" + Math.round(root.percent) + "%"
+        text: root.icon() + "\u202f" + Math.round(root.percent) + (root.showValue ? "%" : "")
         color: root.fg
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize
+        font: Theme.barFont
     }
 }

@@ -13,6 +13,9 @@ ignore-timeout=0
 font="Noto Sans CJK SC" 14
 margin=12
 padding=12,20
+# Bound the history buffer: the clock panel's notification page reads it, and an
+# unbounded buffer turns into a growing list nobody clears.
+max-history=20
 
 [urgency=low]
 border-color=#cccccc
@@ -23,3 +26,10 @@ border-color=#99c0d0
 [urgency=critical]
 border-color=#bf616a
 default-timeout=0
+
+# Do-not-disturb, toggled from the clock panel's control page (Mako.qml runs
+# `makoctl mode -t do-not-disturb`). `invisible` keeps the notification in
+# mako's history (so the panel can still show it) but stops the popup. Without a
+# section for the mode, makoctl would accept the toggle and change nothing.
+[mode=do-not-disturb]
+invisible=1

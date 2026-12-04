@@ -1,18 +1,34 @@
 import QtQuick
 
+// Clock capsule content: time as the only first-class text in the bar, with a
+// small secondary label next to it. Clicking the secondary label cycles
+// weekday -> date -> (nothing), so the wide date never has to live in the bar.
 Item {
     id: root
-    // waybar clock: format "{:%H:%M}", format-alt "\uf073 {:%a,%b %d}", locale C
-    property string format: "HH:mm"
-    property string altFormat: "ddd, MMM d"
 
-    implicitWidth: label.implicitWidth
-    implicitHeight: 22
+    property string timeFormat: "HH:mm"
+    // 0 = weekday, 1 = month/day, 2 = hidden
+    property int secondaryMode: 0
 
-    property bool showAlt: false
+    readonly property string secondaryText: {
+        if (root.secondaryMode === 1)
+            return (root.now.getMonth() + 1) + "月" + root.now.getDate() + "日";
+        if (root.secondaryMode === 2)
+            return "";
+        return root.weekdayNames[root.now.getDay()];
+    }
+
+    property date now: new Date()
+
+    // Qt's default locale is C, so Qt.formatDate(now, "ddd") renders "Fri"
+    // instead of 周五. Qt.formatDate's 3-argument overload expects a QLocale in
+    // a position JS cannot satisfy here, so the weekday is looked up directly.
+    readonly property var weekdayNames: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+
+    implicitWidth: row.implicitWidth
+    implicitHeight: Theme.barHeight
 
     Timer {
-        id: tick
         interval: 1000
         running: true
         repeat: true
@@ -20,23 +36,35 @@ Item {
         onTriggered: root.now = new Date()
     }
 
-    property date now: new Date()
+    Row {
+        id: row
+        anchors.centerIn: parent
+        spacing: 7
 
-    Text {
-        id: label
-        anchors.verticalCenter: parent.verticalCenter
-        text: {
-            if (root.showAlt)
-                return Theme.iconCalendar + " " + Qt.formatDate(root.now, root.altFormat).replace(",", ",");
-            return Qt.formatTime(root.now, root.format);
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: Qt.formatTime(root.now, root.timeFormat)
+            color: Theme.foreground
+            font: Theme.font(Theme.fontSizeLarge, { weight: Font.Medium })
         }
-        color: Theme.foreground
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: text.length > 0
+            text: root.secondaryText
+            color: Theme.subtext
+            font: Theme.barFontSmall
+        }
     }
 
     MouseArea {
         anchors.fill: parent
-        onClicked: root.showAlt = !root.showAlt
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.RightButton)
+                root.secondaryMode = 2;
+            else
+                root.secondaryMode = (root.secondaryMode + 1) % 3;
+        }
     }
 }

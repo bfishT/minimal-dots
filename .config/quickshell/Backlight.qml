@@ -6,15 +6,14 @@ import QtQuick
 Item {
     id: root
     implicitWidth: label.implicitWidth
-    implicitHeight: 22
+    implicitHeight: Theme.itemHeight
 
     Text {
         id: label
         anchors.verticalCenter: parent.verticalCenter
         text: Theme.iconBrightness + "\u202f" + Brightness.percent + "%"
         color: Theme.foreground
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize
+        font: Theme.barFont
     }
 
     MouseArea {

@@ -1,20 +1,23 @@
 import Quickshell.Hyprland
 import QtQuick
 
-// Waybar "ext/workspaces" equivalent, but per-monitor like Hyprland itself:
+// Waybar "ext/workspaces" equivalent, but per-monitor like Hyprland itself,
+// rendered as dots instead of numbered pills:
 //
 // - Only workspaces that exist (a window is on them, or they are the empty
-//   workspace the monitor currently shows) get a pill.
+//   workspace the monitor currently shows) get a dot.
 // - Each monitor shows the workspaces bound to it. The laptop panel keeps
 //   its persistent workspace 11; external monitors never show 11.
-// - The active workspace for this monitor renders highlighted; pills for
-//   workspaces that are active on another monitor render dimmed.
+// - The focused workspace on this monitor is a larger accent-filled dot;
+//   workspaces active on another monitor are dimmed.
+//
+// No numbers: at 11px on top of an arbitrary wallpaper a digit is unreadable,
+// and the dot is enough to read position at a glance.
 Item {
     id: root
 
     // Hyprland monitor this bar belongs to (from PanelWindow.screen.name).
     property string monitorName: ""
-    property real spacing: 10
 
     readonly property var allWorkspaces: Hyprland.workspaces.values
     readonly property var monitor: {
@@ -43,7 +46,7 @@ Item {
         return /^eDP/.test(m.name);
     }
 
-    // Sort by id for stable ordering, like sort-by-name in waybar.
+    // Sort by id for stable ordering.
     readonly property var visibleWorkspaces: {
         const list = [];
         for (let i = 0; i < root.allWorkspaces.length; ++i) {
@@ -55,57 +58,71 @@ Item {
         return list;
     }
 
-    function workspaceById(id) {
-        const list = root.allWorkspaces;
-        for (let i = 0; i < list.length; ++i)
-            if (list[i].id === id)
-                return list[i];
-        return null;
+    function focusWorkspace(id) {
+        if (Hyprland.usingLua)
+            Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + id + "\" })");
+        else
+            Hyprland.dispatch("workspace " + id);
     }
 
     implicitWidth: content.implicitWidth
-    implicitHeight: 24
+    implicitHeight: Theme.barHeight
 
     Row {
         id: content
         anchors.verticalCenter: parent.verticalCenter
-        spacing: root.spacing
+        spacing: Theme.dotSpacing
 
         Repeater {
             model: root.visibleWorkspaces
 
-            Rectangle {
+            Item {
                 required property var modelData
                 readonly property int wsId: modelData.id
-                readonly property bool isActive: modelData.active
-                readonly property bool focused: modelData.focused
-                readonly property bool isOtherMonitorActive: isActive && !focused
+                readonly property bool isActive: modelData.focused
+                readonly property bool isOtherMonitorActive: modelData.active && !modelData.focused
 
-                width: isActive ? 58 : 44
-                height: 24
-                radius: 15
-                color: isActive ? Theme.activeBg : Theme.surface0
-                opacity: root.isLaptopPanel && wsId === 11 ? 1.0 : (isOtherMonitorActive ? 0.55 : 1.0)
+                width: Theme.dotSizeActive
+                height: Theme.barHeight
 
-                Behavior on width { NumberAnimation { duration: 120 } }
-
-                Text {
+                Rectangle {
+                    id: dot
                     anchors.centerIn: parent
-                    text: String(parent.wsId)
-                    color: parent.isActive ? Theme.activeFg : Theme.foreground
-                    font.family: Theme.fontFamily
-                    font.weight: Font.Bold
-                    font.pixelSize: 13
+                    width: parent.isActive ? Theme.dotSizeActive : Theme.dotSize
+                    height: width
+                    radius: width / 2
+                    color: parent.isActive ? Theme.accent : Theme.subtext
+                    opacity: parent.isOtherMonitorActive ? 0.45 : (parent.isActive ? 1.0 : 0.55)
+
+                    Behavior on width {
+                        NumberAnimation {
+                            duration: Theme.animNormal
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.animFast
+                        }
+                    }
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: Theme.animFast
+                        }
+                    }
                 }
 
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton
-                    onClicked: {
+                    onClicked: root.focusWorkspace(parent.wsId)
+                    // Wheel over the dots hops through workspaces, like the
+                    // waybar module did.
+                    onWheel: (wheel) => {
                         if (Hyprland.usingLua)
-                            Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + parent.wsId + "\" })");
+                            Hyprland.dispatch("hl.dsp.focus({ workspace = \"r" + (wheel.angleDelta.y > 0 ? "-" : "+") + "1\" })");
                         else
-                            Hyprland.dispatch("workspace " + parent.wsId);
+                            Hyprland.dispatch("workspace r" + (wheel.angleDelta.y > 0 ? "-" : "+") + "1");
                     }
                 }
             }

@@ -3,101 +3,52 @@
  * Extracted for testability.
  */
 
-// Destructive commands blocked in plan mode
-const DESTRUCTIVE_PATTERNS = [
+// Commands that delete or mutate files, escalate privileges, or disrupt the
+// system are blocked in plan mode. Everything else (network, tmux, ssh, git
+// clone, package managers, builds, ...) is allowed.
+const BLOCKED_PATTERNS = [
+	// File / directory destruction and mutation
 	/\brm\b/i,
 	/\brmdir\b/i,
+	/\bshred\b/i,
+	/\bunlink\b/i,
+	/\btruncate\b/i,
+	/\bdd\b/i,
 	/\bmv\b/i,
-	/\bcp\b/i,
-	/\bmkdir\b/i,
-	/\btouch\b/i,
+	/\bmkfs(\.[a-z0-9]+)?\b/i,
+	/\bwipefs\b/i,
+	/\bfdisk\b/i,
+	/\bparted\b/i,
+	/\bmkswap\b/i,
 	/\bchmod\b/i,
 	/\bchown\b/i,
 	/\bchgrp\b/i,
-	/\bln\b/i,
 	/\btee\b/i,
-	/\btruncate\b/i,
-	/\bdd\b/i,
-	/\bshred\b/i,
-	/(^|[^<])>(?!>)/,
-	/>>/,
-	/\bnpm\s+(install|uninstall|update|ci|link|publish)/i,
-	/\byarn\s+(add|remove|install|publish)/i,
-	/\bpnpm\s+(add|remove|install|publish)/i,
-	/\bpip\s+(install|uninstall)/i,
-	/\bapt(-get)?\s+(install|remove|purge|update|upgrade)/i,
-	/\bbrew\s+(install|uninstall|upgrade)/i,
-	/\bgit\s+(add|commit|push|pull|merge|rebase|reset|checkout|branch\s+-[dD]|stash|cherry-pick|revert|tag|init|clone)/i,
+	/\bsed\s+(-[a-z]*i|--in-place)\b/i,
+	/\bperl\s+-[a-z]*i\b/i,
+	// In-place editors (only when invoked as the command)
+	/(^|[|&;]\s*)(vim?|nvim|nano|emacs|code|subl)\b/i,
+	// Output redirection that writes to a real file (allow >&, /dev/null)
+	/(^|[^0-9<>&])>{1,2}\s*(?!&)(?!\/dev\/null(?![\/\w.-]))/,
+	// Privilege escalation
 	/\bsudo\b/i,
 	/\bsu\b/i,
-	/\bkill\b/i,
+	/\bdoas\b/i,
+	// Process / system disruption
+	/\bkill(all)?\b/i,
 	/\bpkill\b/i,
-	/\bkillall\b/i,
 	/\breboot\b/i,
 	/\bshutdown\b/i,
-	/\bsystemctl\s+(start|stop|restart|enable|disable)/i,
+	/\bpoweroff\b/i,
+	/\bhalt\b/i,
+	/\bsystemctl\s+(start|stop|restart|enable|disable|mask|unmask)/i,
 	/\bservice\s+\S+\s+(start|stop|restart)/i,
-	/\b(vim?|nano|emacs|code|subl)\b/i,
+	/\bmount\b/i,
+	/\bumount\b/i,
 ];
 
-// Safe read-only commands allowed in plan mode
-const SAFE_PATTERNS = [
-	/^\s*cat\b/,
-	/^\s*head\b/,
-	/^\s*tail\b/,
-	/^\s*less\b/,
-	/^\s*more\b/,
-	/^\s*grep\b/,
-	/^\s*find\b/,
-	/^\s*ls\b/,
-	/^\s*pwd\b/,
-	/^\s*echo\b/,
-	/^\s*printf\b/,
-	/^\s*wc\b/,
-	/^\s*sort\b/,
-	/^\s*uniq\b/,
-	/^\s*diff\b/,
-	/^\s*file\b/,
-	/^\s*stat\b/,
-	/^\s*du\b/,
-	/^\s*df\b/,
-	/^\s*tree\b/,
-	/^\s*which\b/,
-	/^\s*whereis\b/,
-	/^\s*type\b/,
-	/^\s*env\b/,
-	/^\s*printenv\b/,
-	/^\s*uname\b/,
-	/^\s*whoami\b/,
-	/^\s*id\b/,
-	/^\s*date\b/,
-	/^\s*cal\b/,
-	/^\s*uptime\b/,
-	/^\s*ps\b/,
-	/^\s*top\b/,
-	/^\s*htop\b/,
-	/^\s*free\b/,
-	/^\s*git\s+(status|log|diff|show|branch|remote|config\s+--get)/i,
-	/^\s*git\s+ls-/i,
-	/^\s*npm\s+(list|ls|view|info|search|outdated|audit)/i,
-	/^\s*yarn\s+(list|info|why|audit)/i,
-	/^\s*node\s+--version/i,
-	/^\s*python\s+--version/i,
-	/^\s*curl\s/i,
-	/^\s*wget\s+-O\s*-/i,
-	/^\s*jq\b/,
-	/^\s*sed\s+-n/i,
-	/^\s*awk\b/,
-	/^\s*rg\b/,
-	/^\s*fd\b/,
-	/^\s*bat\b/,
-	/^\s*eza\b/,
-];
-
-export function isSafeCommand(command: string): boolean {
-	const isDestructive = DESTRUCTIVE_PATTERNS.some((p) => p.test(command));
-	const isSafe = SAFE_PATTERNS.some((p) => p.test(command));
-	return !isDestructive && isSafe;
+export function isBlockedInPlanMode(command: string): boolean {
+	return BLOCKED_PATTERNS.some((p) => p.test(command));
 }
 
 export type TodoStatus = "pending" | "in_progress" | "completed" | "blocked";
@@ -123,31 +74,52 @@ export function cleanStepText(text: string): string {
 	if (cleaned.length > 0) {
 		cleaned = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 	}
-	if (cleaned.length > 50) {
-		cleaned = `${cleaned.slice(0, 47)}...`;
+	if (cleaned.length > 100) {
+		cleaned = `${cleaned.slice(0, 97)}...`;
 	}
 	return cleaned;
 }
 
+const PLAN_HEADER_PATTERNS = [
+	/^[ \t]*\*{0,2}Plan:\*{0,2}[ \t]*$/im,
+	/^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)[ \t]*(?:Plan|计划)[ \t]*(?:\*\*|__)[ \t]*[:：]?[ \t]*$/im,
+	/^[ \t]*#{1,6}[ \t]*(?:Plan|计划)[ \t]*[:：]?[ \t]*$/im,
+	/^[ \t]*(?:Plan|计划)[ \t]*[:：][ \t]*$/im,
+];
+
+function findPlanSection(message: string): string | undefined {
+	for (const pattern of PLAN_HEADER_PATTERNS) {
+		const match = message.match(pattern);
+		if (match?.index !== undefined) {
+			return message.slice(match.index + match[0].length);
+		}
+	}
+	// Last resort: a "Plan:"/"计划：" label that shares its line with the first step.
+	const inline = message.match(/\*{0,2}(?:Plan|计划)[:：]\*{0,2}[ \t]*/i);
+	if (inline?.index !== undefined) {
+		return message.slice(inline.index + inline[0].length);
+	}
+	return undefined;
+}
+
 export function extractTodoItems(message: string): TodoItem[] {
 	const items: TodoItem[] = [];
-	const headerMatch = message.match(/\*{0,2}Plan:\*{0,2}\s*\n/i);
-	if (!headerMatch) return items;
+	const planSection = findPlanSection(message);
+	if (planSection === undefined) return items;
 
-	const planSection = message.slice(message.indexOf(headerMatch[0]) + headerMatch[0].length);
-	const numberedPattern = /^\s*(\d+)[.)]\s+\*{0,2}([^*\n]+)/gm;
+	const numberedPattern = /^[ \t]*(\d+)[.)、][ \t]*(.+)$/gm;
 
 	for (const match of planSection.matchAll(numberedPattern)) {
-		const text = match[2]
-			.trim()
-			.replace(/\*{1,2}$/, "")
+		const raw = match[2]
+			.replace(/\*{1,2}([^*]+)\*{1,2}/g, "$1")
+			.replace(/`([^`]+)`/g, "$1")
 			.trim();
-		if (text.length > 5 && !text.startsWith("`") && !text.startsWith("/") && !text.startsWith("-")) {
-			const cleaned = cleanStepText(text);
-			if (cleaned.length > 3) {
-				items.push({ step: items.length + 1, text: cleaned, completed: false, status: "pending" });
-			}
+		if (raw.length < 2 || /^[-/`]/.test(raw)) continue;
+		const cleaned = cleanStepText(raw);
+		if (cleaned.length >= 2) {
+			items.push({ step: items.length + 1, text: cleaned, completed: false, status: "pending" });
 		}
+		if (items.length >= 40) break;
 	}
 	return items;
 }

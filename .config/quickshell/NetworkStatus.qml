@@ -1,58 +1,56 @@
-import Quickshell
-import Quickshell.Networking
 import QtQuick
 
+// Wi-Fi / Ethernet status for the bar capsule.
+//
+// The actual lookups (and the "what counts as connected" decision) live in
+// Net.qml: the clock panel's network page reads the same singleton, so the bar
+// and the panel can never disagree. This file is only the rendering.
 Item {
     id: root
 
-    readonly property var wifi: findWifi()
-    readonly property var wired: findWired()
-    readonly property var activeWifi: wifi !== null ? findActiveWifi(wifi.networks.values) : null
+    // Icon-only mode for the bar capsule; the full text stays available for the
+    // stats popup.
+    property bool iconOnly: false
 
-    function findWifi() {
-        const devices = Networking.devices.values;
-        for (let i = 0; i < devices.length; ++i) {
-            const d = devices[i];
-            if (d.type === DeviceType.Wifi) return d;
-        }
-        return null;
-    }
-
-    function findWired() {
-        const devices = Networking.devices.values;
-        for (let i = 0; i < devices.length; ++i) {
-            const d = devices[i];
-            if (d.type === DeviceType.Wired) return d;
-        }
-        return null;
-    }
-
-    function findActiveWifi(nets) {
-        for (let i = 0; i < nets.length; ++i)
-            if (nets[i].connected)
-                return nets[i];
-        return null;
-    }
+    readonly property string statusIcon: Net.statusIcon
 
     // waybar: format-wifi "\uf1eb  {signalStrength}%", format-ethernet "\uf0c1",
     // format-disconnected "\uf071  Disconnected"
     readonly property string text: {
-        if (root.activeWifi)
-            return Theme.iconWifi + "  " + Math.round(root.activeWifi.signalStrength || 0) + "%";
-        if (root.wired && root.wired.connected)
+        if (root.iconOnly)
+            return root.statusIcon;
+        if (Net.wiredConnected)
             return Theme.iconEthernet;
+        if (Net.activeWifi !== null)
+            return Theme.iconWifi + "  " + Math.round(Net.activeWifi.signalStrength || 0) + "%";
         return Theme.iconDisconnected + "  Disconnected";
     }
 
+    // Longer description for the stats popup: SSID + signal when on wifi.
+    readonly property string detailText: {
+        if (Net.wiredConnected) {
+            const wifi = Net.activeWifi !== null
+                ? " · 无线 " + String(Net.activeWifi.name || "") : "";
+            return "有线" + wifi;
+        }
+        if (Net.activeWifi !== null)
+            return String(Net.activeWifi.name || "wifi") + "  "
+                + Math.round(Net.activeWifi.signalStrength || 0) + "%";
+        return "未连接";
+    }
+
+    // Disconnected is the only state worth pointing at.
+    readonly property color statusColor: Net.connected ? Theme.subtext : Theme.critical
+
     implicitWidth: label.implicitWidth
-    implicitHeight: 22
+    implicitHeight: Theme.itemHeight
 
     Text {
         id: label
+
         anchors.verticalCenter: parent.verticalCenter
         text: root.text
-        color: Theme.foreground
-        font.family: Theme.fontFamily
-        font.pixelSize: Theme.fontSize
+        color: root.iconOnly ? root.statusColor : Theme.foreground
+        font: Theme.barFont
     }
 }

@@ -1,0 +1,4 @@
+interface:
+  display_name: "PPT Image to Editable PPT"
+  short_description: "Rebuild slide images as editable PPTX (measure, match style, verify by render)."
+  default_prompt: "Use $ppt-image-to-editable-ppt to turn these slide images into an editable PPTX deck."

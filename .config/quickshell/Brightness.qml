@@ -16,7 +16,6 @@ Singleton {
     readonly property string basePath: "/sys/class/backlight/" + root.device
 
     property int percent: 0
-    property int step: 5
 
     FileView {
         id: brightnessFile
@@ -43,13 +42,5 @@ Singleton {
     function setPercent(p) {
         const v = Math.max(0, Math.min(100, Math.round(p)));
         Quickshell.execDetached(["brightnessctl", "-c", "backlight", "set", v + "%"]);
-    }
-
-    function increase() {
-        root.setPercent(root.percent + root.step);
-    }
-
-    function decrease() {
-        root.setPercent(root.percent - root.step);
     }
 }

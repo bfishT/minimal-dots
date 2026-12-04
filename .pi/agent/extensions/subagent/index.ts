@@ -35,6 +35,26 @@ const MAX_CONCURRENCY = 4;
 const COLLAPSED_ITEM_COUNT = 10;
 const PER_TASK_OUTPUT_CAP = 50 * 1024;
 
+/**
+ * Agent catalog baked into the tool description at load time.
+ *
+ * Without this the main model only sees "Default agent scope is user (from
+ * ~/.pi/agent/agents)" and has no idea that scout/planner/worker/... exist, so
+ * it never delegates. Agents are still discovered fresh on every execute; this
+ * snapshot only feeds the prompt (restart the session to pick up new agents).
+ */
+function buildAgentCatalog(): { user: string; project: string } {
+	const { agents } = discoverAgents(process.cwd(), "both");
+	const format = (source: "user" | "project") =>
+		agents
+			.filter((agent) => agent.source === source)
+			.map((agent) => `- ${agent.name}: ${agent.description}`)
+			.join("\n");
+	return { user: format("user"), project: format("project") };
+}
+
+const AGENT_CATALOG = buildAgentCatalog();
+
 function formatTokens(count: number): string {
 	if (count < 1000) return count.toString();
 	if (count < 10000) return `${(count / 1000).toFixed(1)}k`;
@@ -473,11 +493,21 @@ export default function (pi: ExtensionAPI) {
 		name: "subagent",
 		label: "Subagent",
 		description: [
-			"Delegate tasks to specialized subagents with isolated context.",
+			"Delegate tasks to specialized subagents. Each subagent runs in a separate pi process with its own context window and its own model, and cannot see this conversation: the task text must be self-contained (paths, goal, constraints, expected output).",
 			"Modes: single (agent + task), parallel (tasks array), chain (sequential with {previous} placeholder).",
-			`Default agent scope is "user" (from ${path.join(getAgentDir(), "agents")}).`,
-			`To enable project-local agents in ${CONFIG_DIR_NAME}/agents, set agentScope: "both" (or "project").`,
-		].join(" "),
+			"Available user agents:",
+			AGENT_CATALOG.user || "- none",
+			`Project-local agents (${CONFIG_DIR_NAME}/agents, require agentScope "both" or "project"; prompts for confirmation in untrusted repos):`,
+			AGENT_CATALOG.project || "- none in this working directory",
+			`User agents live in ${path.join(getAgentDir(), "agents")}. The agent name must match one listed above exactly.`,
+		].join("\n"),
+		promptSnippet:
+			"Run a subagent in a separate pi process (isolated context): single, parallel, or chained delegation",
+		promptGuidelines: [
+			"Prefer subagent over doing the work inline when the task needs broad codebase recon (scout), a written implementation plan (planner), an independent review (reviewer), or would flood this context with output such as long logs, builds, or bulk translation (worker/translator).",
+			"Use parallel mode when investigations are independent (one task per area) and chain mode when a later step needs an earlier result via {previous}.",
+			"Only pass agent names listed in the subagent tool description; never invent one.",
+		],
 		parameters: SubagentParams,
 
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {

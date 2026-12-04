@@ -8,7 +8,10 @@ export CRYPTOGRAPHY_OPENSSL_NO_LEGACY=1
 set -g fish_greeting
 
 if status is-interactive
-    starship init fish | source
+    # 没装 starship 的机器（新装/精简环境）不要把 shell 整个搞崩
+    if command -q starship
+        starship init fish | source
+    end
 end
 
 # List Directory

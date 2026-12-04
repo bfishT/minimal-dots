@@ -135,8 +135,9 @@ cat <<'EOF'
 7) 重新登录 ssh / 恢复 GPG:
      # 私钥不在仓库里，从你的离线备份放回 ~/.ssh 并 chmod 600
 
-8) 确认 shell 别名可用（在 ~/.zshrc 里）:
-     alias dot='git --git-dir=$HOME/.dotfiles --work-tree=$HOME'
+8) 确认 fish 函数可用（随仓库还原，无需手工配置）:
+     dot status      # ~/.config/fish/functions/dot.fish
+     dsave -n        # ~/.local/bin/dotsave（config.fish 已 fish_add_path $HOME/.local/bin）
 
 完整说明（含原理/安全守卫/目录结构）:
      less ~/.github/README.md

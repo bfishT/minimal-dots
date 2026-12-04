@@ -45,7 +45,7 @@ end
 
 
 
-fish_add_path /home/zxf/.local/bin
+fish_add_path $HOME/.local/bin
 
 # opencode
 fish_add_path /home/zxf/.opencode/bin

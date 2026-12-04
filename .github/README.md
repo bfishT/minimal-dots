@@ -4,7 +4,7 @@
 >
 > *Minimal, text-only dotfiles for Arch Linux + Hyprland. No binaries, no secrets.*
 
-**178 个文本文件 · 约 640 KB · 0 个二进制 · 0 个密钥**
+**250 个文本文件 · 约 1.0 MB · 0 个二进制 · 0 个密钥**
 
 ---
 
@@ -22,11 +22,11 @@
 | **窗口管理** | `.config/hypr/`（`hyprland.lua` / `hyprland.conf` / `hyprlock.conf`） | 8 |
 | **状态栏** | `.config/quickshell/`（QML 写的顶栏：workspace / cpu / 内存 / 托盘 / 电源菜单） | 23 |
 | **桌面配套** | `waybar` · `rofi`(23) · `dunst`(32) · `wofi` · `wlogout` · `mako` · `swaylock` · `fuzzel` · `hyde` | 70 |
-| **终端** | `kitty` · `fish` · `btop` · `cava` · `fastfetch` · `starship` · `.zshrc` · `.p10k.zsh` · `.bashrc` | 16 |
+| **终端** | `kitty` · `fish`（`config.fish` / `conf.d` / `functions`）· `btop` · `cava` · `fastfetch` · `starship` · `.tmux.conf` | 18 |
 | **编辑器** | `.config/nvim/`（`init.lua` + `lua/` + `lazy-lock.json`）· `.vimrc` · `coc-settings.json` | 21 |
 | **tmux** | `.tmux.conf`（`C-a` 前缀、vi 复制模式、catppuccin） | 1 |
 | **脚本** | `.scripts/`（截图 / 锁屏 / 焦点 / 功耗）· `.local/bin/` | 8 |
-| **pi** | `.pi/agent/`（agents / extensions / skills / settings） | 20 |
+| **pi** | `.pi/agent/`（agents / extensions / skills / settings） | 60 |
 | **包清单** | `.config/pkglist.txt`（375 个官方包）· `pkglist-aur.txt`（160 个 AUR 包） | 2 |
 
 > 显示器名 `eDP-1` / `HDMI-A-1`、光标 `Bibata-Modern-Classic`、键盘 `caps:swapescape`
@@ -111,7 +111,9 @@ dotrestore -n          # 预演恢复：列出会被覆盖的文件
 dotrestore -y          # 就地恢复（覆盖前自动备份旧文件）
 ```
 
-`dot` 是别名：`git --git-dir=$HOME/.dotfiles --work-tree=$HOME`（在 `.zshrc` 里）。
+`dot` 是 fish 函数（`~/.config/fish/functions/dot.fish`，随仓库备份）：
+`git --git-dir=$HOME/.dotfiles --work-tree=$HOME`。
+`dsave` / `dotrestore` 在 `~/.local/bin`（`config.fish` 里 `fish_add_path $HOME/.local/bin`），不用另设别名。
 
 就地恢复时，`$HOME` 里被覆盖的旧文件会先存到
 `~/.dotfiles-restore-backup-<时间戳>/`，随时可回滚。
@@ -146,7 +148,7 @@ dotrestore -y          # 就地恢复（覆盖前自动备份旧文件）
 ## 私有值：`~/.config/dotfiles-private/env.sh`
 
 内网主机名、用户名、SSH 别名这类"公开出去不太合适"的值，全部集中在一个**未跟踪**文件里，
-由 `.bashrc`、`.scripts/lock-all.sh`、`.local/bin/pushclipboard` 主动 source：
+由 `.scripts/lock-all.sh`、`.local/bin/pushclipboard` 主动 source：
 
 ```bash
 alias pac="ssh <user>@<host>"          # 内网 SSH 快捷别名
@@ -161,9 +163,8 @@ export LOCK_HOST="user@host"           # lock-all.sh 联动锁屏（为空则只
 `~/.pi/agent/models.json` 里有真实 API key，**永久排除**。仓库只存脱敏模板：
 
 ```bash
-# 重建模板（改了 provider 列表后）
-sed 's/"apiKey": "sk-[^"]*"/"apiKey": ""/' \
-    ~/.pi/agent/models.json > ~/.pi/agent/models.example.json
+# 重建模板（改了 provider 列表后）：清空所有 provider 的 apiKey
+python3 -c "import json;d=json.load(open('$HOME/.pi/agent/models.json'));[p.update(apiKey='') for p in d['providers'].values()];json.dump(d,open('$HOME/.pi/agent/models.example.json','w'),indent=2,ensure_ascii=False)"
 dsave -m "update models template"
 ```
 
@@ -172,7 +173,7 @@ dsave -m "update models template"
 ```
 $HOME/
 ├── .github/README.md          ← 你正在看的这个文件
-├── .zshrc .bashrc .p10k.zsh .tmux.conf .vimrc .gitconfig
+├── .tmux.conf .vimrc .gitconfig
 ├── .config/
 │   ├── hypr/                  Hyprland + hyprlock（.lua 是新版配置）
 │   ├── quickshell/            QML 状态栏
@@ -181,7 +182,7 @@ $HOME/
 │   ├── kitty/ btop/ cava/ fastfetch/ fish/ ketch/
 │   └── pkglist.txt pkglist-aur.txt
 ├── .scripts/                  截图 / 锁屏 / 焦点 / 功耗
-├── .local/bin/                dotsave · dotrestore · pushclipboard
+├── .local/bin/                dotsave · dotrestore · pushclipboard · pi-tmux
 └── .pi/agent/                 AGENTS.md · agents/ · extensions/ · skills/
 ```
 

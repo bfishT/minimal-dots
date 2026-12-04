@@ -78,6 +78,7 @@ PATHS=(
   .pi/agent/agents
   .pi/agent/extensions
   .pi/agent/skills
+  .pi/agent/prompts
 
   # ---- 文档（.github/README.md 会被 GitHub 渲染成仓库首页）----
   .github

@@ -131,10 +131,15 @@ mapfile -d '' -t FILES < <(
 # 白名单里显式点名的单个文件也要保留（即使命中 SKIP_GLOBS）
 mapfile -d '' -t EXTRA < <(printf '%s\0' "${existing[@]}" | while IFS= read -r -d '' e; do [[ -f "$e" ]] && printf '%s\0' "$e"; done)
 
-tmpf="$(mktemp)"
-printf '%s\0' "${FILES[@]}" "${EXTRA[@]}" 2>/dev/null | sort -zu > "$tmpf"
-mapfile -d '' -t ALL < "$tmpf"
-rm -f "$tmpf"
+# 去重（保序；用 bash 关联数组，不依赖 GNU sort -z，macOS 的 BSD tools 也能跑）
+declare -A _seen=()
+ALL=()
+for f in "${FILES[@]}" "${EXTRA[@]}"; do
+  [[ -n "${_seen[$f]:-}" ]] && continue
+  _seen["$f"]=1
+  ALL+=("$f")
+done
+unset _seen
 ((${#ALL[@]})) || die "白名单没匹配到任何文件，中止"
 
 rel=()
